@@ -44,7 +44,6 @@ Geplante Adresse: https://preise.kaipel.at (passwortgeschützt, noch nicht einge
   - Ersparnis gesamt und im laufenden Monat
   - „Zum Normalpreis gekauft“, mit Hinweis, wenn der Artikel gerade irgendwo in Aktion ist
   - Die Auswertung macht Claude Code auf Zuruf, siehe [RECHNUNGEN.md](RECHNUNGEN.md).
-- **Deal-Tipps von sparhamster.at** im Reiter Angebote.
 
 ## Kategorien (`konfig.json`)
 
@@ -115,9 +114,8 @@ Neue Zuordnungsregeln (`pfadre`, Shop-Kategorien) brauchen die Kategoriepfade de
 | **Hofer** | gesamt online (~1 300) | `asl.api.hofer.at/commerce/v3/product-search` (ohne Captcha). Frischsortiment plus Wochenangebote. „Verfügbar seit/ab“ als Start. |
 | **Lidl** | aktuelles Angebot (~350) | `www.lidl.at/q/api/search?q=*`. Kein Dauersortiment online. Zeitraum in der Filiale exakt. Der „Statt“-Preis ist oft nur eine frühere Aktion. |
 | **Tchibo** | nur Kaffee (~490) | Nuxt-Datenblock der Kategorieseite. Bot-Schutz: bei vielen schnellen Abrufen zeitweise HTTP 403. |
-| **sparhamster.at** | Tipps | WordPress-API, Kategorie „Lebensmittel & Getränke“ |
 | Interspar, Billa Plus | bewusst kein eigener Markt | Online dieselben Preise wie Spar bzw. Billa (geprüft) |
-| dm, Bipa, marktguru, wogibtswas, aktionsfinder | offen | siehe frühere Prüfung: dm-API antwortet, marktguru braucht den öffentlichen Web-Schlüssel, wogibtswas nur als HTML |
+| dm, marktguru, aktionsfinder | offen | siehe frühere Prüfung: dm-API antwortet, marktguru braucht den öffentlichen Web-Schlüssel |
 | MPreis | bewusst weggelassen | |
 
 ## Hinweise

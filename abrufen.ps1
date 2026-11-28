@@ -687,28 +687,6 @@ function Ordne-Zu([string]$Markt) {
 }
 
 
-# ---------------------------------------------------------------- sparhamster.at (Deal-Tipps, nur Hinweise, keine Historie)
-function Hole-Tipps {
-    $tipps = New-Object Collections.ArrayList
-    try {
-        # Kategorie 8 = "Lebensmittel & Getraenke"
-        $posts = Hole-Json 'https://www.sparhamster.at/wp-json/wp/v2/posts?categories=8&per_page=100&_fields=date,link,title'
-        $ab = [DateTime]::ParseExact($Heute, 'yyyy-MM-dd', $Inv).AddDays(-14).ToString('yyyy-MM-dd')
-        foreach ($p in @($posts)) {
-            if ($p.date.Substring(0, 10) -lt $ab) { continue }
-            $titel = [Net.WebUtility]::HtmlDecode([string]$p.title.rendered)
-            foreach ($kat in $Konfig.kategorien) {
-                if ($kat.tipps -and [regex]::IsMatch($titel, $kat.tipps, 'IgnoreCase')) {
-                    [void]$tipps.Add([ordered]@{ quelle = 'sparhamster.at'; k = $kat.id; titel = $titel; u = $p.link; datum = $p.date.Substring(0, 10) })
-                    break
-                }
-            }
-        }
-        Write-Host ("sparhamster.at: {0} passende Tipps" -f $tipps.Count)
-    } catch { Melde-Teilfehler 'sparhamster' $_ }
-    return $tipps
-}
-
 # ---------------------------------------------------------------- Abruf
 # Ohne -Maerkte gilt die Liste aus konfig.json ("abruf.maerkte"); neue Shops nur dort ergaenzen
 if (-not $PSBoundParameters.ContainsKey('Maerkte') -and $Konfig.abruf -and $Konfig.abruf.maerkte) {
@@ -833,27 +811,6 @@ foreach ($markt in @($LogM.Keys)) {
     $lm['teilfehler'] = @($lm['teilfehler'] | Select-Object -Unique)
     if ($lm['status'] -eq 'ok' -and $lm['teilfehler'].Count) { $lm['status'] = 'teilweise' }
 }
-$tipps = @(Hole-Tipps)
-
-# Gueltigkeitszeitraum der aktuellen Flugblaetter (wogibtswas.at liefert SaleEvent mit startDate/endDate)
-$flugblaetter = New-Object Collections.ArrayList
-if ($Konfig.flugblaetter) {
-    foreach ($eig in $Konfig.flugblaetter.PSObject.Properties) {
-        if ($eig.Name -like '_*') { continue }
-        foreach ($url in @($eig.Value)) {
-            try {
-                $r = Invoke-WebRequest -Uri $url -UseBasicParsing -UserAgent $UA -TimeoutSec 60
-                $html = $Utf8.GetString($r.RawContentStream.ToArray())
-                foreach ($m in [regex]::Matches($html, '"@type":"SaleEvent","name":"(?<name>[^"]*)".*?"url":"(?<url>[^"]*)","startDate":"(?<von>\d{4}-\d{2}-\d{2})[^"]*","endDate":"(?<bis>\d{4}-\d{2}-\d{2})')) {
-                    $von = $m.Groups['von'].Value; $bis = $m.Groups['bis'].Value
-                    if ($von -gt $Heute -or $bis -lt $Heute) { continue }   # nur aktuell gueltige
-                    [void]$flugblaetter.Add([ordered]@{ m = $eig.Name; name = [regex]::Unescape($m.Groups['name'].Value); von = $von; bis = $bis; u = $m.Groups['url'].Value.Replace('\/', '/') })
-                }
-            } catch { Melde-Teilfehler "flugblatt:$($eig.Name)" $_ }
-        }
-    }
-    Write-Host ("Flugblaetter: {0} aktuell gueltig" -f $flugblaetter.Count)
-}
 $fehler += $script:Teilfehler
 if ($neu.Count -eq 0 -and -not $NurSeite) { throw 'Kein einziger Artikel geladen - Abbruch, Historie bleibt unveraendert.' }
 
@@ -945,7 +902,7 @@ foreach ($key in ($hist.Keys | Sort-Object)) {
 Write-Host ("Historie: {0} Artikel, {1} neu, {2} Preisaenderungen" -f $hist.Count, $neueArtikel, $neuePunkte)
 
 # ---------------------------------------------------------------- Dateien fuer die Seite (site/daten/)
-# index.js     Uebersicht: Stand, Maerkte, Kategorien mit Anzahl, Schwellen, Tipps
+# index.js     Uebersicht: Stand, Maerkte, Kategorien mit Anzahl, Schwellen
 # angebote.js  alle Artikel mit laufender oder kommender Aktion (inkl. Verlauf)
 # suche.js     kompakter Suchindex aller Artikel [id, Name, Markt, Kat, Unterkat, Preis, Aktionspreis, Menge, Einheit, Hersteller, EAN (nur Lidl)]
 # kat-<id>.js  alle Artikel einer Kategorie (inkl. Verlauf)
@@ -1000,8 +957,6 @@ $index = [ordered]@{
     maerkte    = @([ordered]@{ id = 'billa'; name = 'Billa' }, [ordered]@{ id = 'penny'; name = 'Penny' }, [ordered]@{ id = 'hofer'; name = 'Hofer' }, [ordered]@{ id = 'lidl'; name = 'Lidl' }, [ordered]@{ id = 'spar'; name = 'Spar' }, [ordered]@{ id = 'tchibo'; name = 'Tchibo' }, [ordered]@{ id = 'bipa'; name = 'BIPA' })
     kategorien = $katListe
     auswertung = $Konfig.auswertung
-    tipps      = $tipps
-    flugblaetter = $flugblaetter
     gesamt     = $suche.Count
     angebote   = $angebote.Count
 }
@@ -1039,7 +994,7 @@ $eintrag = [ordered]@{
     ausloeser = $ausloeser
     lauf      = $(if ($env:GITHUB_RUN_ID) { "$($env:GITHUB_SERVER_URL)/$($env:GITHUB_REPOSITORY)/actions/runs/$($env:GITHUB_RUN_ID)" } else { $null })
     status    = $(if (@($maerkteLog | Where-Object { $_.status -eq 'fehler' }).Count) { 'fehler' } elseif ($fehler.Count) { 'warnung' } else { 'ok' })
-    gesamt    = [ordered]@{ artikel = $suche.Count; angebote = $angebote.Count; neu = $neueArtikel; geaendert = $neuePunkte; entfernt = [int](($LogWeg.Values | Measure-Object -Sum).Sum); historie = $hist.Count; tipps = @($tipps).Count; flugblaetter = $flugblaetter.Count; mb = [math]::Round($groesse / 1MB, 1) }
+    gesamt    = [ordered]@{ artikel = $suche.Count; angebote = $angebote.Count; neu = $neueArtikel; geaendert = $neuePunkte; entfernt = [int](($LogWeg.Values | Measure-Object -Sum).Sum); historie = $hist.Count; mb = [math]::Round($groesse / 1MB, 1) }
     fehler    = @($fehler)
     maerkte   = $maerkteLog
 }

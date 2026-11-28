@@ -178,7 +178,7 @@ function eintrag(e, offen) {
     if ((m.bspAktion || []).length) bsp += liste('Neue Aktionen bei ' + (MARKT[m.m] || m.m), m.bspAktion, m.neueAktionen, true);
   });
   if (bsp) h += '<div class="il-bsp">' + bsp + '</div>';
-  h += '<div class="il-links il-leise">Seiten-Daten ' + (g.mb != null ? zahlF.format(g.mb) + ' MB' : '–') + ' · Historie ' + zahl(g.historie) + ' Artikel · ' + zahl(g.tipps) + ' Spartipps · ' + zahl(g.flugblaetter) + ' Flugblätter' +
+  h += '<div class="il-links il-leise">Seiten-Daten ' + (g.mb != null ? zahlF.format(g.mb) + ' MB' : '–') + ' · Historie ' + zahl(g.historie) + ' Artikel' +
     (e.lauf ? ' · <a href="' + esc(e.lauf) + '" target="_blank" rel="noopener">GitHub-Lauf ansehen ↗</a>' : '') + '</div>';
   return h + '</details>';
 }

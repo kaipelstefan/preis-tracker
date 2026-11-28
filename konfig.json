@@ -15,17 +15,11 @@
     "nur_lokal": []
   },
 
-  "flugblaetter": {
-    "_hinweis": "Gueltigkeitszeitraum der aktuellen Flugblaetter (wogibtswas.at, Marktseite /h/...). Gilt fuer Aktionen eines Marktes, fuer die der Shop selbst kein Ende nennt (derzeit Spar).",
-    "spar": ["https://www.wogibtswas.at/h/72819-spar"]
-  },
-
   "kategorien": [
     {
       "id": "alkohol", "pos": 85,
       "name": "Alkohol",
       "ohne": "alkoholfrei|alkoholarm|entalkoholisiert|\\b0[,.]0\\b",
-      "tipps": "bier|wein|sekt|prosecco|champagner|whisk|gin\\b|rum\\b|vodka|wodka|likör|spirituose|aperol|schnaps|radler|cider",
       "unter": [
         { "id": "bier", "name": "Bier",
           "billa": ["flaschenbier-13799", "dosenbier-13798"],
@@ -128,7 +122,6 @@
     {
       "id": "nudeln", "pos": 65,
       "name": "Nudeln",
-      "tipps": "nudel|pasta|spaghetti|barilla|teigwar|tortellini",
       "unter": [
         { "id": "glutenfrei", "name": "Glutenfrei",
           "billa": ["glutenfreie-pasta-15085"],
@@ -165,7 +158,6 @@
     {
       "id": "kaffee", "pos": 74,
       "name": "Kaffee",
-      "tipps": "kaffee|espresso|nespresso|dolce gusto|tchibo|jacobs|lavazza|illy|eduscho|kaffeebohnen",
       "unter": [
         { "id": "bohnen", "name": "Ganze Bohnen",
           "billa": ["ganze-bohne-13803"],
@@ -207,7 +199,6 @@
     {
       "id": "fleisch", "pos": 50,
       "name": "Fleisch",
-      "tipps": "fleisch|schnitzel|steak|faschiert|hendl|huhn|pute|rind|schwein|kotelett|braten|gulasch",
       "unter": [
         { "id": "faschiertes", "name": "Faschiertes",
           "billa": ["faschiertes-15576"],
@@ -244,7 +235,6 @@
     {
       "id": "alkoholfrei", "pos": 80,
       "name": "Alkoholfreie Getränke",
-      "tipps": "mineralwasser|limonade|\\bcola\\b|almdudler|red bull|energy|eistee|ice tea|fruchtsaft|\\bsaft\\b|nektar|sirup|smoothie|eiskaffee",
       "_ohne_hofer": "Hofer hat Getraenke nur als Wochenangebote ohne Kategorie; daher Stichworte plus Ausschluesse fuer Geraete und Suesswaren.",
       "unter": [
         { "id": "alkfrei-bier-wein", "name": "Alkoholfreies Bier, Wein & Sekt",
@@ -319,7 +309,6 @@
     {
       "id": "werkzeug", "pos": 165,
       "name": "Werkzeug",
-      "tipps": "parkside|werkzeug|akku-|bohrmaschine|bohrhammer|schrauber|kreiss[äa]ge|stichs[äa]ge|winkelschleifer|kompressor|werkbank",
       "unter": [
         { "id": "elektro", "name": "Elektro- & Akkuwerkzeug",
           "lidl": [{ "pfad": "Elektrowerkzeuge" }, { "pfad": "Baumarkt & Garten", "muster": "akku|bohr|schrauber|s[äa]ge|schleifer|schwei[ßs]|kompressor|hobel|fr[äa]se|multitool|ladeger[äa]t|tacker|heißluft" }, { "pfad": "Marke:Parkside", "muster": "akku|bohr|schrauber|s[äa]ge|schleifer|schwei[ßs]|kompressor|hobel|fr[äa]se|multitool|ladeger[äa]t|tacker|heißluft" }],

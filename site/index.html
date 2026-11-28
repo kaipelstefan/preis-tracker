@@ -235,11 +235,6 @@ table.punkte td, table.punkte th { text-align: left; padding: 4px 6px; border-bo
 table.punkte th { color: var(--leise); font-weight: 500; }
 .aktionen { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
 .aktionen a, .aktionen button { border: 1px solid var(--linie); background: var(--bg); border-radius: 8px; padding: 7px 12px; text-decoration: none; color: var(--text); cursor: pointer; font-size: 14px; }
-.tipps { background: var(--fl); border: 1px solid var(--linie); border-radius: 10px; padding: 8px 12px; margin: 0 0 8px; }
-.tipps summary { cursor: pointer; font-weight: 600; font-size: 14px; }
-.tipps ul { margin: 6px 0 0; padding-left: 18px; font-size: 14px; }
-.tipps li { margin: 4px 0; }
-.tipps small { color: var(--leise); }
 code { background: var(--bg); padding: 1px 4px; border-radius: 4px; font-size: 12px; overflow-wrap: anywhere; }
 </style>
 </head>
@@ -294,7 +289,6 @@ code { background: var(--bg); padding: 1px 4px; border-radius: 4px; font-size: 1
 <main>
   <nav class="pfad" id="pfad" aria-label="Pfad" hidden></nav>
   <div id="meldung"></div>
-  <details class="tipps" id="tipps" hidden><summary></summary><ul></ul></details>
   <ul class="liste" id="liste"></ul>
   <button class="mehr" id="mehr" hidden>Weitere anzeigen</button>
 </main>
@@ -367,8 +361,6 @@ var CFG = {
   erhTage: A.erhoehungVorAktionTage || 45, erhAb: A.erhoehungVorAktionAb || 3, dauer: A.dauerAktionAnteil || 50
 };
 var MARKTNAME = {}; D.maerkte.forEach(function (m) { MARKTNAME[m.id] = m.name; });
-// Aktuelles Flugblatt je Markt (wogibtswas.at): Enddatum fuer Aktionen ohne eigenes Ende (Spar)
-var FLUGBLATT = {}; (D.flugblaetter || []).forEach(function (f) { if (!FLUGBLATT[f.m] || f.bis > FLUGBLATT[f.m].bis) FLUGBLATT[f.m] = f; });
 var KATNAME = {}, UKNAME = {}, UNTER = {}, KAT = {};
 D.kategorien.forEach(function (k) { KAT[k.id] = k; KATNAME[k.id] = k.name; UNTER[k.id] = k.unter || []; (k.unter || []).forEach(function (u) { UKNAME[k.id + '/' + u.id] = u.name; }); });
 function katText(a) { return UKNAME[a.k + '/' + a.uk] || KATNAME[a.k] || ''; }
@@ -490,8 +482,6 @@ function zeitraum(r) {
   if (r.vorschau) return { text: 'Angebot ab ' + (r.av ? datumKurz(r.av) : 'demnächst') + ' für ' + euro(r.a.vp) + (r.ab ? ' (bis ' + datumKurz(r.ab) + ')' : ''), klasse: 'z-bald' };
   if (!r.inAktion) return null;
   if (r.ab != null) return { text: (r.av ? datumKurz(r.av) + ' – ' : 'bis ') + datumKurz(r.ab) + ' · ' + restText(r.ab), klasse: (r.ab - HEUTE_LOKAL) <= TAG ? 'z-knapp' : 'z-ok' };
-  var fb = FLUGBLATT[r.a.m];
-  if (fb && !r.kompakt) { var fbBis = tag(fb.bis); return { text: 'laut ' + (MARKTNAME[r.a.m] || '') + '-Flugblatt bis ' + datumKurz(fbBis) + ' · ' + restText(fbBis), klasse: (fbBis - HEUTE_LOKAL) <= TAG ? 'z-knapp' : 'z-ok' }; }
   if (r.av != null && r.a.m === 'hofer') return { text: 'seit ' + datumKurz(r.av) + ' · solange der Vorrat reicht', klasse: 'z-offen' };
   if (r.aktionSeit != null) return { text: (r.seitBeginn ? 'in Aktion seit mind. ' : 'in Aktion seit ') + datumKurz(r.aktionSeit) + ' · Ende vom Markt nicht angegeben', klasse: 'z-offen' };
   return null;
@@ -1026,10 +1016,6 @@ function zeichne() {
   Array.prototype.forEach.call(document.querySelectorAll('[data-ansicht]'), function (b) { b.setAttribute('aria-pressed', b.dataset.ansicht === Z.ansicht); });
   var aktiv = (Z.maerkte.size < D.maerkte.length ? 1 : 0) + (Z.kategorie ? 1 : 0) + (Z.kategorie && Z.unter ? 1 : 0) + (Z.bewertung ? 1 : 0) + (Z.suche ? 1 : 0) + (Z.nurFav ? 1 : 0) + (Z.marken.size ? 1 : 0) + (Z.nurVgl ? 1 : 0);
   $('zuruecksetzen').hidden = !aktiv;
-  var tipps = (D.tipps || []).filter(function (t) { return !Z.kategorie || t.k === Z.kategorie; });
-  $('tipps').hidden = Z.reiter !== 'angebote' || !tipps.length;
-  $('tipps').querySelector('summary').textContent = 'Deal-Tipps von sparhamster.at (' + tipps.length + ')';
-  $('tipps').querySelector('ul').innerHTML = tipps.map(function (t) { return '<li><a href="' + esc(t.u) + '" target="_blank" rel="noopener">' + esc(t.titel) + '</a> <small>' + datum(tag(t.datum)) + ' · ' + esc(KATNAME[t.k] || '') + '</small></li>'; }).join('');
 
   ladeHinweis = '';
   var l = gefiltert();
