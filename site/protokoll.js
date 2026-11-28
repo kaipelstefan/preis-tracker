@@ -3,10 +3,11 @@
 'use strict';
 var $ = function (id) { return document.getElementById(id); };
 var MARKT = { billa: 'Billa', penny: 'Penny', hofer: 'Hofer', lidl: 'Lidl', spar: 'Spar', tchibo: 'Tchibo', bipa: 'BIPA' };
-var ART = { taeglich: 'Täglicher Import', vorab: 'Vorab-Import', seite: 'Seite neu aufgebaut', lokal: 'Import am PC' };
+var ART = { taeglich: 'Täglicher Import', vorab: 'Vorab-Import', teilabruf: 'Teil-Import', seite: 'Seite neu aufgebaut', lokal: 'Import am PC' };
 var ART_TEXT = {
   taeglich: 'alle Märkte abgerufen, Historie gespeichert',
   vorab: 'schnelle Märkte vorab, aufgeteilte Märkte (Spar) folgen im täglichen Import',
+  teilabruf: 'nur ausgewählte Märkte von Hand abgerufen, Historie gespeichert',
   seite: 'kein Abruf: Seite aus der gespeicherten Historie neu erzeugt (z. B. nach Änderung der Kategorien)',
   lokal: 'am PC abgerufen'
 };
@@ -101,7 +102,7 @@ function passt(e) {
 
 function zeichne() {
   var h = '', L = LOG;
-  var letzter = L.filter(function (e) { return e.art === 'taeglich' || e.art === 'lokal'; })[0];
+  var letzter = L.filter(function (e) { return e.art === 'taeglich' || e.art === 'teilabruf' || e.art === 'lokal'; })[0];
   h += '<div class="il-karte"><b>Import-Log</b> <span class="il-leise">– jeder Abruf der Märkte mit seinen Kennzahlen. Der tägliche Import startet gegen 05:30 (GitHub verzögert oft um bis zu einer Stunde).</span>';
   if (letzter) {
     var g = letzter.gesamt || {};

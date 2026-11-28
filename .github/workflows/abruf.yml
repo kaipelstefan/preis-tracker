@@ -14,6 +14,11 @@ on:
   schedule:
     - cron: '23 4 * * *'     # taeglich 04:23 UTC (05:23/06:23 in Wien)
   workflow_dispatch:
+    inputs:
+      maerkte:
+        description: 'Nur diese Maerkte abrufen (z. B. billa,penny,lidl). Leer = alle.'
+        required: false
+        default: ''
 
 permissions:
   contents: write            # Historie und Spar-Kategorien im Repo speichern
@@ -36,7 +41,9 @@ jobs:
       - uses: actions/checkout@v5
       - id: plan
         shell: pwsh
-        run: ./abruf-plan.ps1 | Out-File -Append -Encoding utf8 $env:GITHUB_OUTPUT
+        env:
+          NUR: ${{ inputs.maerkte }}
+        run: ./abruf-plan.ps1 -Nur "$env:NUR" | Out-File -Append -Encoding utf8 $env:GITHUB_OUTPUT
 
   markt:
     needs: planen
@@ -96,7 +103,8 @@ jobs:
   # das macht nur "zusammenfuehren", damit es keine Konflikte gibt.
   vorab:
     needs: [planen, markt]
-    if: ${{ always() && vars.AKTIV == 'ja' && needs.planen.result == 'success' }}
+    # beim Teil-Abruf von Hand (Eingabe "maerkte") nicht noetig: zusammenfuehren macht dann alles
+    if: ${{ always() && vars.AKTIV == 'ja' && needs.planen.result == 'success' && !inputs.maerkte }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -182,7 +190,10 @@ jobs:
 
       - name: Zuordnen, Historie fortschreiben, Seiten-Dateien erzeugen
         shell: pwsh
-        run: ./abrufen.ps1 -RohLesen roh
+        env:
+          NUR: ${{ inputs.maerkte }}
+        # Teil-Abruf von Hand: nur die gewaehlten Maerkte fortschreiben, die anderen bleiben, wie sie sind
+        run: if ($env:NUR) { ./abrufen.ps1 -RohLesen roh -Maerkte $env:NUR } else { ./abrufen.ps1 -RohLesen roh }
 
       - name: Daten per FTP hochladen
         uses: SamKirkland/FTP-Deploy-Action@v4.3.5

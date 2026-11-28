@@ -972,7 +972,7 @@ $log = New-Object Collections.ArrayList
 if (Test-Path $LogDatei) {
     try { $alt = Lies-Json $LogDatei; foreach ($x in @($alt)) { if ($x) { [void]$log.Add($x) } } } catch { Write-Warning "importlog.json nicht lesbar: $($_.Exception.Message)" }
 }
-$art = if ($NurSeite) { 'seite' } elseif ($RohLesen -and $PSBoundParameters.ContainsKey('Maerkte')) { 'vorab' } elseif ($RohLesen) { 'taeglich' } else { 'lokal' }
+$art = if ($NurSeite) { 'seite' } elseif ($RohLesen -and $PSBoundParameters.ContainsKey('Maerkte')) { if ($env:GITHUB_JOB -eq 'zusammenfuehren') { 'teilabruf' } else { 'vorab' } } elseif ($RohLesen) { 'taeglich' } else { 'lokal' }
 $ausloeser = switch ([string]$env:GITHUB_EVENT_NAME) {
     'schedule' { 'geplant' } 'workflow_dispatch' { 'manuell gestartet' } 'push' { 'konfig.json geaendert' }
     default { if ($env:GITHUB_ACTIONS) { [string]$env:GITHUB_EVENT_NAME } else { 'am PC' } }
