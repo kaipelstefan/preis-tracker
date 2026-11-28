@@ -34,8 +34,8 @@ header { position: sticky; top: 0; z-index: 5; background: var(--bg); border-bot
 .titel { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
 h1 { font-size: 19px; margin: 0; }
 .stand { color: var(--leise); font-size: 13px; }
-.reiter { display: flex; gap: 4px; margin-top: 8px; }
-.reiter button { border: 0; background: none; padding: 8px 12px; border-bottom: 3px solid transparent; cursor: pointer; color: var(--leise); font-weight: 600; }
+.reiter { display: flex; gap: 4px; margin-top: 8px; overflow-x: auto; scrollbar-width: none; }
+.reiter button { white-space: nowrap; flex: 0 0 auto; border: 0; background: none; padding: 8px 12px; border-bottom: 3px solid transparent; cursor: pointer; color: var(--leise); font-weight: 600; }
 .reiter button[aria-selected="true"] { color: var(--text); border-color: var(--akzent); }
 .filter { display: flex; gap: 8px; flex-wrap: wrap; padding: 8px 0 10px; align-items: center; }
 .chips { display: flex; gap: 6px; flex-wrap: wrap; }
@@ -1010,7 +1010,7 @@ function favZahlen() {
 }
 
 function zeichne() {
-  if ($('einkaeufe') && !$('einkaeufe').hidden) return;   // Reiter "Einkaeufe" ist offen
+  if (($('einkaeufe') && !$('einkaeufe').hidden) || ($('meine') && !$('meine').hidden)) return;   // Reiter "Einkaeufe" / "Meine Artikel" ist offen
   zeichneMarken(true);
   zeichneNav();
   $('r-angebote').setAttribute('aria-selected', Z.reiter === 'angebote');
@@ -1246,6 +1246,7 @@ window.PT = { D: D, POOL: POOL, ladeSuche: ladeSuche, SUCHE_ID: SUCHE_ID, oeffne
   // kleines Produktbild (volle Artikeldaten noetig) und Nachladen der Kategorie-Dateien fuer eine Liste von ids
   bild: function (id) { var r = POOL[id]; return r && !r.kompakt ? bildHtml(r.a, 'bild', 'klein') : '<div class="bild bild-leer" aria-hidden="true">🛒</div>'; },
   ladeVoll: function (ids) { var ks = {}; ids.forEach(function (id) { var z = SUCHE_ID[id]; if (z && z[3] && !KATDATEN[z[3]]) ks[z[3]] = 1; }); return Promise.all(Object.keys(ks).map(function (k) { return ladeKat(k).catch(function () {}); })); },
+  zeitraum: zeitraum, prozent: prozent, datumKurz: datumKurz, BEWERTUNG_TEXT: BEWERTUNG_TEXT, HEUTE: HEUTE_LOKAL,
   esc: esc, packung: packung, MARKTNAME: MARKTNAME, mk: mk, vglWoerter: vglWoerter, gruppe: function (id) { return GRUPPE[id]; }, vergleich: vergleich,
   schliesse: schliesse, zeigeBlatt: function (html) { if (window.PT_SCAN_STOPP) window.PT_SCAN_STOPP(); $('blatt').innerHTML = html; document.body.classList.add('offen'); } };
 

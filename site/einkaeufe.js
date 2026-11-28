@@ -54,6 +54,28 @@ css.textContent = [
   '.ek-normal small { color: var(--leise); }',
   '#kaeufe h3 { font-size: 14px; margin: 16px 0 4px; }',
   '.ek-zuordnen { border: 0; background: none; color: var(--akzent); cursor: pointer; font-size: 12px; padding: 0 2px; }',
+  '#meine { max-width: 980px; margin: 0 auto; padding: 8px 16px 40px; }',
+  '.ma-zahl { display: inline-block; margin-left: 6px; min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--gut); color: #fff; font-size: 11px; line-height: 18px; text-align: center; }',
+  '.ma-chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }',
+  '.ma-chips button { border: 1px solid var(--linie); background: var(--bg); color: var(--text); border-radius: 16px; padding: 4px 12px; font-size: 13px; cursor: pointer; }',
+  '.ma-chips button[aria-pressed="true"] { background: var(--akzent); border-color: var(--akzent); color: #fff; }',
+  '.ma-liste { list-style: none; margin: 0; padding: 0; }',
+  '.ma-z { display: grid; grid-template-columns: 64px 1fr auto; gap: 4px 12px; align-items: start; background: var(--fl); border: 1px solid var(--linie); border-radius: 10px; padding: 10px; margin-bottom: 8px; }',
+  '.ma-z.ma-aktion { border-color: var(--gut); box-shadow: inset 4px 0 0 var(--gut); }',
+  '.ma-z.ma-bald { box-shadow: inset 4px 0 0 var(--akzent); }',
+  '.ma-z .bild { width: 64px; height: 64px; }',
+  '.ma-z a { cursor: pointer; font-weight: 600; }',
+  '.ma-meta { color: var(--leise); font-size: 12px; margin-top: 2px; display: flex; gap: 4px 8px; flex-wrap: wrap; align-items: center; }',
+  '.ma-status { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 6px; font-size: 13px; }',
+  '.ma-status .zeit { font-size: 12px; }',
+  '.ma-vorrat { background: var(--gut); color: #fff; }',
+  '.ma-preis { text-align: right; white-space: nowrap; }',
+  '.ma-preis b { font-size: 17px; display: block; }',
+  '.ma-preis s { color: var(--leise); font-size: 12px; }',
+  '.ma-preis small { display: block; font-size: 12px; color: var(--leise); }',
+  '.ma-preis .ek-gut { font-size: 12px; }',
+  '.ma-leise { color: var(--leise); font-size: 12px; }',
+  '@media (max-width: 560px) { .ma-z { grid-template-columns: 52px 1fr; } .ma-z .bild { width: 52px; height: 52px; } .ma-preis { grid-column: 2; text-align: left; } .ma-preis b { display: inline; margin-right: 6px; } .ma-preis small { display: inline; margin-left: 6px; } }',
   '.ek-zuordnen.offen { border: 1px solid var(--mittel); background: var(--mittel-bg); color: var(--mittel); border-radius: 6px; padding: 1px 6px; font-weight: 600; }'
 ].join('\n');
 document.head.appendChild(css);
@@ -68,18 +90,34 @@ bereich.id = 'einkaeufe'; bereich.hidden = true;
 bereich.style.gridColumn = '1 / -1';
 document.querySelector('main').after(bereich);
 
-function zeige(an) {
-  bereich.hidden = !an;
+// Reiter "Meine Artikel" (vor "Einkaeufe")
+var knopfM = document.createElement('button');
+knopfM.setAttribute('role', 'tab'); knopfM.id = 'r-meine'; knopfM.setAttribute('aria-selected', 'false');
+knopfM.innerHTML = 'Meine Artikel<span class="ma-zahl" id="ma-zahl" hidden></span>';
+reiter.insertBefore(knopfM, knopf);
+var bereichM = document.createElement('section');
+bereichM.id = 'meine'; bereichM.hidden = true;
+bereichM.style.gridColumn = '1 / -1';
+bereich.after(bereichM);
+
+// welche: '' (Angebote/Alle), 'ek' (Einkaeufe), 'ma' (Meine Artikel)
+function zeige(welche) {
+  var an = !!welche;
+  bereich.hidden = welche !== 'ek';
+  bereichM.hidden = welche !== 'ma';
   document.querySelector('main').hidden = an;
   if ($('katnav')) $('katnav').hidden = an;
   document.querySelector('.filter').hidden = an;
   $('unter').hidden = an || !$('unter').innerHTML;
-  knopf.setAttribute('aria-selected', an);
-  if (an) { $('r-angebote').setAttribute('aria-selected', 'false'); $('r-alle').setAttribute('aria-selected', 'false'); laden(); }
+  knopf.setAttribute('aria-selected', welche === 'ek');
+  knopfM.setAttribute('aria-selected', welche === 'ma');
+  if (an) { $('r-angebote').setAttribute('aria-selected', 'false'); $('r-alle').setAttribute('aria-selected', 'false'); if (welche === 'ek') laden(); else ladeMeine(); }
 }
-knopf.onclick = function () { zeige(true); };
-$('r-angebote').addEventListener('click', function () { zeige(false); });
-$('r-alle').addEventListener('click', function () { zeige(false); });
+knopf.onclick = function () { zeige('ek'); };
+knopfM.onclick = function () { zeige('ma'); };
+// in der Capture-Phase, damit die Hauptliste danach (onclick in index.html) wieder gezeichnet wird
+$('r-angebote').addEventListener('click', function () { zeige(''); }, true);
+$('r-alle').addEventListener('click', function () { zeige(''); }, true);
 
 var DATEN = null;
 function laden() {
@@ -297,6 +335,180 @@ function zuordnen(posId, rechnungId) {
   if ($('zo-weg')) $('zo-weg').onclick = function () { speichere(null); };
   suche();
 }
+
+// ------------------------------------------------------------------ Reiter "Meine Artikel"
+// Alle Artikel, die auf ausgewerteten Rechnungen einem Artikel zugeordnet sind, gegen aktuelle und
+// kommende Aktionen sowie gegen dieselbe Ware in anderen Maerkten pruefen.
+var MA_FILTER = '';
+var MA_REIHE = { aktion: 0, bald: 1, anderswo: 2, normal: 3, weg: 4 };
+function warte(f) { if (window.PT) f(window.PT); else setTimeout(function () { warte(f); }, 100); }
+
+function sammleMeine(d) {
+  var A = {}, ohne = {};
+  d.rechnungen.forEach(function (r) {
+    if (r.status !== 'ausgewertet') return;
+    r.positionen.forEach(function (p) {
+      if (!(+p.gesamt > 0) && !(+p.rabatt > 0)) return;   // Pfand-Rueckgabe, Gratis ohne Wert
+      if (!p.artikel_id) {
+        if (/pfand/i.test(p.name_bon)) return;
+        var k = (r.markt || '') + '|' + String(p.name_bon).toLowerCase();
+        var o = ohne[k] || (ohne[k] = { name: p.name_bon, markt: r.markt, n: 0 }); o.n++;
+        return;
+      }
+      var e = A[p.artikel_id] || (A[p.artikel_id] = { id: p.artikel_id, name: p.name_bon, kaeufe: [] });
+      var menge = +p.menge || 1;
+      e.kaeufe.push({ datum: r.datum, markt: r.markt, menge: menge, einheit: p.einheit, aktion: !!+p.aktion,
+        stueck: p.einzelpreis != null ? +p.einzelpreis : +p.gesamt / menge });
+    });
+  });
+  return { liste: Object.keys(A).map(function (k) { return A[k]; }), ohne: Object.keys(ohne).map(function (k) { return ohne[k]; }) };
+}
+
+function tageZwischen(a, b) { return Math.round((Date.parse(b) - Date.parse(a)) / 864e5); }
+
+function bewerteMeinen(PT, e) {
+  e.kaeufe.sort(function (a, b) { return a.datum < b.datum ? -1 : a.datum > b.datum ? 1 : 0; });
+  var letzt = e.letzt = e.kaeufe[e.kaeufe.length - 1];
+  var tage = []; e.kaeufe.forEach(function (k) { if (tage.indexOf(k.datum) < 0) tage.push(k.datum); });
+  e.mal = tage.length;
+  e.menge = e.kaeufe.reduce(function (s, k) { return s + k.menge; }, 0);
+  e.bestBezahlt = Math.min.apply(null, e.kaeufe.map(function (k) { return k.stueck; }));
+  if (tage.length >= 2) {
+    e.rhythmus = Math.max(1, Math.round(tageZwischen(tage[0], tage[tage.length - 1]) / (tage.length - 1)));
+    e.faellig = Date.parse(tage[tage.length - 1]) + e.rhythmus * 864e5;
+  }
+  var r = PT.POOL[e.id], z = PT.SUCHE_ID[e.id];
+  e.r = r && !r.kompakt ? r : null;
+  if (!e.r && !z) { e.status = 'weg'; return e; }
+  e.markt = z ? z[2] : (e.r ? e.r.a.m : letzt.markt);
+  e.anzeige = e.r ? e.r.a.n : z[1];
+  var q = e.r ? e.r.q : z[7], einh = e.r ? e.r.a.e : z[8];
+  e.packung = q ? PT.packung(q, einh) : '';
+  if (e.r) {
+    e.inAktion = e.r.inAktion && !e.r.abgelaufen;
+    e.normal = e.r.normal;
+    e.jetzt = e.inAktion ? e.r.bezahlt : e.r.normal;   // abgelaufene Aktion: wieder Normalpreis
+    e.bewertung = e.inAktion ? e.r.bewertung : null;
+    e.vorschau = e.r.vorschau ? { ab: e.r.av, p: e.r.a.vp } : null;
+    e.zeit = e.inAktion || e.vorschau ? PT.zeitraum(e.r) : null;
+    // Tiefstpreis je Packung seit Beginn der Aufzeichnung (nur mit genug Verlauf aussagekraeftig)
+    if (e.r.genugDaten && e.r.tage && e.r.tage.length) e.tief = Math.min.apply(null, e.r.tage.map(function (t) { return t.bezahltE; })) * e.r.q;
+  } else {
+    e.jetzt = z[6] != null ? z[6] : z[5]; e.normal = z[5]; e.inAktion = z[6] != null;
+  }
+  // Bon-Preis je kg mit Artikel je kg vergleichen, sonst je Stueck
+  e.jetztVgl = letzt.einheit === 'kg' && einh === 'kg' && q > 0 ? e.jetzt / q : e.jetzt;
+  e.vsLetzt = letzt.stueck > 0 && e.jetztVgl != null ? 100 * (e.jetztVgl / letzt.stueck - 1) : null;
+  var v = PT.vergleich(e.id);
+  e.anderswo = v && v.billiger ? { id: v.billiger.id, m: v.billiger.m, p: v.billiger.p, aktion: v.billiger.aktion, spar: v.nachteil } : null;
+  e.vorrat = !!(e.inAktion && (e.bewertung === 'echt' || (e.tief != null && e.jetzt <= e.tief * 1.005 && e.jetzt < e.normal - 0.004)));
+  e.status = e.inAktion ? 'aktion' : e.vorschau ? 'bald' : e.anderswo ? 'anderswo' : 'normal';
+  return e;
+}
+
+function maZahl(n) { var s = $('ma-zahl'); if (!s) return; s.hidden = !n; s.textContent = n || ''; knopfM.title = n ? n + ' deiner Artikel gerade in Aktion' : ''; }
+
+function ladeMeine() {
+  if (lokal) {
+    bereichM.innerHTML = '<div class="hinweis">„Meine Artikel“ braucht die ausgewerteten Rechnungen vom Server. Das funktioniert auf preise.kaipel.at, nicht in der lokalen Vorschau.</div>';
+    return;
+  }
+  if (!bereichM.innerHTML) bereichM.innerHTML = '<div class="hinweis">Deine Artikel werden geladen …</div>';
+  warte(function (PT) {
+    var M;
+    holeJson('einkaeufe.php').then(function (d) { DATEN = d; return PT.ladeSuche(); }).then(function () {
+      M = sammleMeine(DATEN);
+      return PT.ladeVoll(M.liste.map(function (e) { return e.id; }));
+    }).then(function () {
+      M.liste.forEach(function (e) { bewerteMeinen(PT, e); });
+      M.liste.sort(function (a, b) { return MA_REIHE[a.status] - MA_REIHE[b.status] || (b.vorrat - a.vorrat) || b.mal - a.mal || b.menge - a.menge; });
+      MEINE = M; zeichneMeine();
+    }, function (e) { bereichM.innerHTML = '<div class="hinweis">Deine Artikel konnten nicht geladen werden: ' + esc(e.message) + '</div>'; });
+  });
+}
+var MEINE = null;
+
+function zeichneMeine() {
+  var PT = window.PT, M = MEINE, L = M.liste, h = '';
+  var zahl = function (s) { return L.filter(function (e) { return e.status === s; }).length; };
+  var nAkt = zahl('aktion'), nBald = zahl('bald'), nAnd = zahl('anderswo'), nVorrat = L.filter(function (e) { return e.vorrat; }).length;
+  maZahl(nAkt);
+  h += '<div class="ek-karte"><b>Meine Artikel</b> <span class="ma-leise">– ' + L.length + ' Artikel aus deinen Rechnungen, laufend gegen Aktionen geprüft</span>' +
+    '<div class="ek-summen" style="margin-top:8px">' +
+    '<div class="kz"><span>Jetzt in Aktion</span><b class="ek-gut">' + nAkt + '</b><span>' + (nVorrat ? nVorrat + '× Vorrat-Tipp' : 'bei deinem Markt') + '</span></div>' +
+    '<div class="kz"><span>Demnächst in Aktion</span><b>' + nBald + '</b><span>laut Vorschau der Märkte</span></div>' +
+    '<div class="kz"><span>Anderswo günstiger</span><b>' + nAnd + '</b><span>gleiche Ware, anderer Markt</span></div></div>' +
+    '<div class="ma-chips" role="group" aria-label="Filter">' +
+    [['', 'Alle (' + L.length + ')'], ['aktion', 'In Aktion (' + nAkt + ')'], ['vorrat', 'Vorrat-Tipps (' + nVorrat + ')'], ['bald', 'Demnächst (' + nBald + ')'], ['anderswo', 'Anderswo günstiger (' + nAnd + ')']]
+      .map(function (c) { return '<button data-mafilter="' + c[0] + '" aria-pressed="' + (MA_FILTER === c[0]) + '">' + c[1] + '</button>'; }).join('') +
+    '</div></div>';
+  var zeigen = L.filter(function (e) { return !MA_FILTER || (MA_FILTER === 'vorrat' ? e.vorrat : e.status === MA_FILTER); });
+  if (!L.length) h += '<div class="hinweis">Noch keine zugeordneten Artikel. Sobald Rechnungen ausgewertet sind, erscheinen deine Artikel hier.</div>';
+  else if (!zeigen.length) h += '<div class="hinweis">Gerade nichts in dieser Auswahl.</div>';
+  h += '<ul class="ma-liste">' + zeigen.map(function (e) { return zeileMeine(PT, e); }).join('') + '</ul>';
+  if (M.ohne.length) {
+    M.ohne.sort(function (a, b) { return b.n - a.n || String(a.name).localeCompare(b.name, 'de'); });
+    h += '<details class="ek-karte"><summary><b>' + M.ohne.length + ' Bon-Positionen ohne Artikel</b> <span class="ma-leise">– können nicht geprüft werden (meist Obst, Gemüse, Frischtheke). Im Reiter „Einkäufe“ zuordnen.</span></summary>' +
+      '<ul class="ek-normal">' + M.ohne.map(function (o) { return '<li>' + esc(o.name) + ' ' + marktHtml(o.markt) + (o.n > 1 ? ' <small>' + o.n + '×</small>' : '') + '</li>'; }).join('') + '</ul></details>';
+  }
+  bereichM.innerHTML = h;
+}
+
+function zeileMeine(PT, e) {
+  var l = e.letzt;
+  var meta = [];
+  meta.push(e.mal + '× gekauft' + (e.menge > e.mal && l.einheit !== 'kg' ? ' (' + (+e.menge.toFixed(2)) + ' Stk)' : ''));
+  meta.push('zuletzt ' + datum(l.datum) + ' um ' + euro(l.stueck) + (l.einheit === 'kg' ? '/kg' : '') + (l.aktion ? ' (Aktion)' : ''));
+  if (e.bestBezahlt < l.stueck - 0.004) meta.push('dein bester Preis ' + euro(e.bestBezahlt));
+  if (e.rhythmus) {
+    var rest = Math.round((e.faellig - PT.HEUTE) / 864e5);
+    meta.push('etwa alle ' + e.rhythmus + ' Tage' + (rest <= 3 ? ' · <b>bald wieder fällig</b>' : ''));
+  }
+  var st = [];
+  if (e.status === 'weg') st.push('<span class="ma-leise">Derzeit nicht in den Marktdaten</span>');
+  if (e.inAktion) {
+    var proz = e.normal > 0 ? 100 * (e.jetzt / e.normal - 1) : null;
+    st.push('<span class="badge b-echt">Aktion' + (proz != null && proz < -0.5 ? ' ' + PT.prozent(proz) : '') + '</span>');
+    if (e.bewertung) st.push('<span class="badge b-' + e.bewertung + '">' + esc(PT.BEWERTUNG_TEXT[e.bewertung] || e.bewertung) + '</span>');
+    if (e.vorrat) st.push('<span class="badge ma-vorrat" title="' + (e.tief != null && e.jetzt <= e.tief * 1.005 ? 'Tiefster Preis seit Beginn der Aufzeichnung' : 'Deutlich unter dem üblichen Preis') + '">📦 Vorrat anlegen</span>');
+  }
+  if (e.zeit) st.push('<span class="zeit ' + e.zeit.klasse + '">' + esc(e.zeit.text) + '</span>');
+  if (e.anderswo) st.push('<a class="badge b-maessig" data-artikel="' + esc(e.anderswo.id) + '">Bei ' + esc(MARKT[e.anderswo.m] || e.anderswo.m) + ' ' + euro(e.anderswo.p) + (e.anderswo.aktion ? ' (Aktion)' : '') + ' · ' + euro(e.anderswo.spar) + ' billiger</a>');
+  if (!st.length) st.push('<span class="ma-leise">Derzeit kein Angebot</span>');
+  var preis = '';
+  if (e.jetzt != null) {
+    preis = '<b' + (e.inAktion ? ' class="ek-gut"' : '') + '>' + euro(e.jetzt) + '</b>' + (e.inAktion && e.normal > e.jetzt + 0.004 ? '<s>' + euro(e.normal) + '</s>' : '');
+    if (e.vsLetzt != null && Math.abs(e.vsLetzt) >= 1) preis += '<small' + (e.vsLetzt < 0 ? ' class="ek-gut"' : '') + '>' + PT.prozent(e.vsLetzt) + ' zu deinem letzten Kauf</small>';
+  }
+  return '<li class="ma-z' + (e.status === 'aktion' ? ' ma-aktion' : e.status === 'bald' ? ' ma-bald' : '') + '">' + PT.bild(e.id) +
+    '<div><a data-artikel="' + esc(e.id) + '">' + esc(e.anzeige || e.name) + '</a>' +
+    '<div class="ma-meta">' + marktHtml(e.markt || l.markt) + (e.packung ? '<span>' + esc(e.packung) + '</span>' : '') + '</div>' +
+    '<div class="ma-meta">' + meta.join(' · ') + '</div>' +
+    '<div class="ma-status">' + st.join('') + '</div></div>' +
+    '<div class="ma-preis">' + preis + '</div></li>';
+}
+
+bereichM.addEventListener('click', function (ev) {
+  var f = ev.target.closest('[data-mafilter]');
+  if (f) { MA_FILTER = f.dataset.mafilter; zeichneMeine(); return; }
+  var a = ev.target.closest('[data-artikel]');
+  if (a) { ev.preventDefault(); window.PT.ladeSuche().then(function () { window.PT.oeffne(a.dataset.artikel); }); }
+});
+
+// Zahl der Artikel in Aktion schon beim Seitenaufruf am Reiter zeigen (nur ueber den Suchindex, ohne Kategorie-Dateien)
+if (!lokal) warte(function (PT) {
+  holeJson('einkaeufe.php').then(function (d) {
+    if (!DATEN) DATEN = d;
+    return PT.ladeSuche().then(function () {
+      var ids = {};
+      sammleMeine(d).liste.forEach(function (e) {
+        var r = PT.POOL[e.id], z = PT.SUCHE_ID[e.id];
+        if (r && !r.kompakt ? r.inAktion && !r.abgelaufen : z && z[6] != null) ids[e.id] = 1;
+      });
+      if (!MEINE) maZahl(Object.keys(ids).length);
+    });
+  }).catch(function () {});
+});
 
 // ------------------------------------------------------------------ Im Artikel-Detail: eigene Kaeufe und Preisentwicklung seither
 window.PT_KAEUFE = function (id, el) {
