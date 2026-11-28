@@ -57,10 +57,12 @@ jobs:
           PT_SEITE: ${{ secrets.PT_SEITE }}
           PT_TOKEN: ${{ secrets.PT_TOKEN }}
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: roh-${{ matrix.markt }}
           path: roh/
           retention-days: 1
+          if-no-files-found: ignore
 
   teil:
     needs: planen
@@ -83,10 +85,12 @@ jobs:
           PT_SEITE: ${{ secrets.PT_SEITE }}
           PT_TOKEN: ${{ secrets.PT_TOKEN }}
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: roh-${{ matrix.auftrag.markt }}-${{ matrix.auftrag.teil }}
           path: roh/
           retention-days: 1
+          if-no-files-found: ignore
 
   # Sobald die schnellen Maerkte fertig sind: Seite vorab aktualisieren. Speichert die Historie NICHT -
   # das macht nur "zusammenfuehren", damit es keine Konflikte gibt.
@@ -198,7 +202,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          dateien="daten/historie.json daten/spar-kategorien.json daten/zuordnung.json"
+          dateien="daten/historie.json daten/spar-kategorien.json daten/zuordnung.json daten/importlog.json"
           for versuch in 1 2 3; do
             git add $dateien
             if git diff --cached --quiet; then echo "Keine Aenderung"; exit 0; fi

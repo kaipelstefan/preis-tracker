@@ -35,6 +35,7 @@ $Utf8        = New-Object Text.UTF8Encoding $false
 $UA          = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36'
 $Inv         = [Globalization.CultureInfo]::InvariantCulture
 $Heute       = [DateTime]::UtcNow.AddHours(1).ToString('yyyy-MM-dd')   # Wiener Datum (Winterzeit reicht fuer einen Tageswert)
+$SkriptStart = Get-Date
 
 function Lies-Json([string]$Pfad) { [IO.File]::ReadAllText($Pfad, $Utf8) | ConvertFrom-Json }
 
@@ -724,17 +725,26 @@ if ($RohSchreiben) {
     $fehlgeschlagen = 0
     foreach ($markt in $Maerkte) {
         Write-Host "Lade $markt ..."
+        # Kennzahlen fuer das Import-Protokoll (meta-<markt>[-teil].json, liest der Zusammenfuehr-Lauf)
+        $t0 = Get-Date; $tf0 = $script:Teilfehler.Count
+        $meta = [ordered]@{ markt = $markt; teil = $Teil; teile = $Teile; start = $t0.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ'); dauer = 0; anzahl = 0; fehler = $null; teilfehler = @() }
         try {
             $l = Hole-Alles $markt
             $name = if ($Teil -ge 0) { "roh-$markt-$Teil.json" } else { "roh-$markt.json" }
             $zeilen = foreach ($x in $l) { ConvertTo-Json -InputObject ([ordered]@{ s = $x.s; namen = @($x.namen) }) -Compress -Depth 5 }
             [IO.File]::WriteAllText((Join-Path $RohSchreiben $name), '[' + (@($zeilen) -join ",`n") + "]`n", $Utf8)
             Write-Host ("  {0}: {1} Artikel -> {2}" -f $markt, $l.Count, $name)
+            $meta.anzahl = $l.Count
             $script:Roh.Remove($markt)
         } catch {
             Write-Warning "$markt fehlgeschlagen: $($_.Exception.Message)"
+            $meta.fehler = $_.Exception.Message
             $fehlgeschlagen++
         }
+        $meta.dauer = [int]((Get-Date) - $t0).TotalSeconds
+        $meta.teilfehler = @($script:Teilfehler | Select-Object -Skip $tf0)
+        $mname = if ($Teil -ge 0) { "meta-$markt-$Teil.json" } else { "meta-$markt.json" }
+        [IO.File]::WriteAllText((Join-Path $RohSchreiben $mname), (ConvertTo-Json -InputObject $meta -Compress -Depth 4), $Utf8)
     }
     # Spar-Kategoriebaum mitgeben, damit der Zusammenfuehr-Lauf ihn im Repo aktualisieren kann
     $baum = Join-Path (Join-Path $Ordner 'daten') 'spar-kategorien.json'
@@ -775,21 +785,53 @@ if (Test-Path $KorrDatei) {
 }
 $neu = @{}
 $fehler = @()
+# Import-Protokoll: Kennzahlen je Markt (siehe Ende des Skripts)
+$LogM = [ordered]@{}
+function Neuer-LogMarkt { return [ordered]@{ status = 'ok'; geladen = 0; zugeordnet = 0; gespeichert = 0; dauer = $null; teile = $null; fehler = $null; teilfehler = @(); neu = 0; geaendert = 0; gesenkt = 0; erhoeht = 0; neueAktionen = 0; entfernt = 0; artikel = 0; angebote = 0; zuletzt = $null; bspNeu = (New-Object Collections.ArrayList); bspAktion = (New-Object Collections.ArrayList) } }
 foreach ($markt in $Maerkte) {
     Write-Host "Lade $markt ..."
+    $lm = Neuer-LogMarkt; $LogM[$markt] = $lm
+    $t0 = Get-Date; $tf0 = $script:Teilfehler.Count
     try {
         $saetze = Ordne-Zu $markt
+        if ($script:Roh.ContainsKey($markt)) { $lm['geladen'] = @($script:Roh[$markt]).Count }
         $script:Roh.Remove($markt)   # Rohdaten freigeben (Speicher)
+        $lm['zugeordnet'] = @($saetze).Count
         foreach ($s in $saetze) {
             if ($Korrektur.ContainsKey($s.key)) { $s.k = $Korrektur[$s.key][0]; $s.uk = $Korrektur[$s.key][1] }
             if ($s.k -and ($Weglassen.ContainsKey([string]$s.k) -or $Weglassen.ContainsKey("$($s.k)/$($s.uk)"))) { continue }
-            if (-not $neu.ContainsKey($s.key)) { $neu[$s.key] = $s }
+            if (-not $neu.ContainsKey($s.key)) { $neu[$s.key] = $s; $lm['gespeichert'] += 1 }
         }
         Write-Host ("  {0}: {1} Artikel" -f $markt, @($saetze).Count)
     } catch {
         Write-Warning "$markt fehlgeschlagen: $($_.Exception.Message)"
         $fehler += $markt
+        $lm['status'] = 'fehler'; $lm['fehler'] = $_.Exception.Message
     }
+    $lm['dauer'] = [int]((Get-Date) - $t0).TotalSeconds
+    $lm['teilfehler'] = @($script:Teilfehler | Select-Object -Skip $tf0)
+}
+# Paralleler Abruf: Dauer, Teile und Fehler stehen in den meta-*.json der Markt-Jobs
+$LogBeginn = $null
+if ($RohLesen) {
+    foreach ($mf in @(Get-ChildItem -Path $RohLesen -Filter 'meta-*.json' -File -Recurse -ErrorAction SilentlyContinue)) {
+        try { $mt = Lies-Json $mf.FullName } catch { continue }
+        $markt = [string]$mt.markt
+        if (-not $LogM.Contains($markt)) { continue }
+        $lm = $LogM[$markt]
+        if (-not $lm['_meta']) { $lm['_meta'] = 1; $lm['dauer'] = 0; $lm['teile'] = 0 }
+        $lm['dauer'] = [math]::Max([int]$lm['dauer'], [int]$mt.dauer)   # Teile laufen parallel
+        if (-not $mt.fehler) { $lm['teile'] += 1 }
+        if ($mt.fehler -and $lm['status'] -eq 'fehler') { $lm['fehler'] = [string]$mt.fehler }
+        elseif ($mt.fehler) { $lm['teilfehler'] += ("Teil {0}: {1}" -f $mt.teil, $mt.fehler) }
+        foreach ($t in @($mt.teilfehler)) { if ($t) { $lm['teilfehler'] += [string]$t } }
+        if ($mt.start -and (-not $LogBeginn -or [string]$mt.start -lt $LogBeginn)) { $LogBeginn = [string]$mt.start }
+    }
+}
+foreach ($markt in @($LogM.Keys)) {
+    $lm = $LogM[$markt]; $lm.Remove('_meta')
+    $lm['teilfehler'] = @($lm['teilfehler'] | Select-Object -Unique)
+    if ($lm['status'] -eq 'ok' -and $lm['teilfehler'].Count) { $lm['status'] = 'teilweise' }
 }
 $tipps = @(Hole-Tipps)
 
@@ -836,9 +878,12 @@ foreach ($s in $neu.Values) {
     $aktionHeute = if ($vorschau) { $null } else { $s.aktion }
     $punkt = @($Heute, (Runde $s.normal), (Runde $aktionHeute), $s.q, $(if ($aktionHeute) { $s.at } else { $null }))
     $av = $s.av; $ab = $s.ab; $vp = $(if ($vorschau) { Runde $s.aktion } else { $null })
+    $lm = $LogM[[string]$s.m]
     if (-not $hist.Contains($s.key)) {
         $hist[$s.key] = [ordered]@{ m = $s.m; n = $s.n; k = $s.k; uk = $s.uk; g = $s.g; q = $s.q; e = $s.e; u = $s.u; b = $s.b; hs = $s.hs; ea = $s.ea; a = $Heute; z = $Heute; av = $av; ab = $ab; vp = $vp; p = (New-Object Collections.ArrayList) }
-        [void]$hist[$s.key].p.Add($punkt); $neueArtikel++; continue
+        [void]$hist[$s.key].p.Add($punkt); $neueArtikel++
+        if ($lm) { $lm['neu'] += 1; if ($lm['bspNeu'].Count -lt 15) { [void]$lm['bspNeu'].Add(@($s.key, $s.n, $punkt[1], $punkt[2], $s.k)) } }
+        continue
     }
     $h = $hist[$s.key]
     $h.n = $s.n; $h.k = $s.k; $h.uk = $s.uk; $h.g = $s.g; $h.q = $s.q; $h.e = $s.e; $h.u = $s.u; $h.b = $s.b; if ($s.hs) { $h.hs = $s.hs }; if ($s.ea) { $h.ea = $s.ea }; $h.z = $Heute
@@ -846,6 +891,18 @@ foreach ($s in $neu.Values) {
     $letzt = $h.p[$h.p.Count - 1]
     $gleich = ([double]$letzt[1] -eq [double]$punkt[1]) -and ("$($letzt[2])" -eq "$($punkt[2])") -and ([double]$letzt[3] -eq [double]$punkt[3])
     if (-not $gleich) {
+        if ($lm) {
+            # bezahlter Preis je Einheit vorher/nachher (Packungsaenderung beruecksichtigt)
+            $vq = if ([double]$letzt[3] -gt 0) { [double]$letzt[3] } else { 1 }; $nq = if ([double]$punkt[3] -gt 0) { [double]$punkt[3] } else { 1 }
+            $vorP = $(if ($null -ne $letzt[2]) { [double]$letzt[2] } else { [double]$letzt[1] }) / $vq
+            $nachP = $(if ($null -ne $punkt[2]) { [double]$punkt[2] } else { [double]$punkt[1] }) / $nq
+            $lm['geaendert'] += 1
+            if ($nachP -lt $vorP - 1e-6) { $lm['gesenkt'] += 1 } elseif ($nachP -gt $vorP + 1e-6) { $lm['erhoeht'] += 1 }
+            if ($null -eq $letzt[2] -and $null -ne $punkt[2]) {
+                $lm['neueAktionen'] += 1
+                if ($lm['bspAktion'].Count -lt 15) { [void]$lm['bspAktion'].Add(@($s.key, $s.n, $punkt[1], $punkt[2], $s.k)) }
+            }
+        }
         if ($letzt[0] -eq $Heute) { $h.p[$h.p.Count - 1] = $punkt } else { [void]$h.p.Add($punkt) }
         $neuePunkte++
     }
@@ -859,16 +916,18 @@ foreach ($markt in $Maerkte) {
     if (-not ($fehler | Where-Object { $_ -eq $markt -or $_ -like "$markt`:*" })) { $vollstaendig[$markt] = $true }
 }
 $entfernt = 0
+$LogWeg = @{}   # entfernte Artikel je Markt (Import-Protokoll)
 foreach ($key in @($hist.Keys)) {
     $e = $hist[$key]
     # Korrekturen auch fuer Artikel, deren Markt heute nicht abgerufen wurde (z. B. Spar vom PC)
     if ($Korrektur.ContainsKey($key)) { $e.k = $Korrektur[$key][0]; $e.uk = $Korrektur[$key][1] }
     # Stichwort-Ausschluesse auch fuer schon gespeicherte Artikel (wirkt sofort, nicht erst nach Ablauf)
-    if ($AusRegex -and $e.n -and $AusRegex.IsMatch(([string]$e.n).ToLower())) { $hist.Remove($key); continue }
-    if ($Ausgeblendet.ContainsKey($key) -or $e.z -lt $grenze -or ($e.k -and ($Weglassen.ContainsKey([string]$e.k) -or $Weglassen.ContainsKey("$($e.k)/$($e.uk)")))) { $hist.Remove($key); continue }
+    $weg = ($AusRegex -and $e.n -and $AusRegex.IsMatch(([string]$e.n).ToLower())) -or
+           $Ausgeblendet.ContainsKey($key) -or $e.z -lt $grenze -or ($e.k -and ($Weglassen.ContainsKey([string]$e.k) -or $Weglassen.ContainsKey("$($e.k)/$($e.uk)")))
     # Erst heute angelegt, beim jetzigen vollstaendigen Abruf aber nicht mehr zugeordnet
     # (z. B. nach einer Regelaenderung in konfig.json): wieder entfernen
-    if ($e.a -eq $Heute -and $vollstaendig.ContainsKey($e.m) -and -not $neu.ContainsKey($key)) { $hist.Remove($key); $entfernt++ }
+    if (-not $weg -and $e.a -eq $Heute -and $vollstaendig.ContainsKey($e.m) -and -not $neu.ContainsKey($key)) { $weg = $true; $entfernt++ }
+    if ($weg) { $hist.Remove($key); $LogWeg[[string]$e.m] = 1 + [int]$LogWeg[[string]$e.m] }
 }
 if ($entfernt) { Write-Host "Heute angelegte, nicht mehr passende Artikel entfernt: $entfernt" }
 
@@ -903,6 +962,7 @@ function Schreibe-Js([string]$Name, [string]$Json) {
 }
 $jeKat = @{}; $angebote = New-Object Collections.Generic.List[string]; $suche = New-Object Collections.Generic.List[string]
 $anzahl = @{}; $anzahlUk = @{}; $anzahlAkt = @{}; $anzahlAktUk = @{}
+$LogSeite = @{}; $LogSeiteAkt = @{}; $LogZuletzt = @{}
 foreach ($key in $hist.Keys) {
     $h = $hist[$key]
     if ($h.z -lt $abAnzeige) { continue }
@@ -915,6 +975,10 @@ foreach ($key in $hist.Keys) {
     $lp = $h.p[$h.p.Count - 1]
     $inAktion = ($null -ne $lp[2]) -and ($h.z -eq $Heute)
     if ($inAktion -or $h.vp) { $angebote.Add($aj); $anzahlAkt[$k] = 1 + [int]$anzahlAkt[$k]; $anzahlAktUk[$ukKey] = 1 + [int]$anzahlAktUk[$ukKey] }
+    $mm = [string]$h.m
+    $LogSeite[$mm] = 1 + [int]$LogSeite[$mm]
+    if ($inAktion) { $LogSeiteAkt[$mm] = 1 + [int]$LogSeiteAkt[$mm] }
+    if (-not $LogZuletzt[$mm] -or $h.z -gt $LogZuletzt[$mm]) { $LogZuletzt[$mm] = $h.z }
     $suche.Add((ConvertTo-Json -InputObject @($key, $h.n, $h.m, $k, $h.uk, $lp[1], $lp[2], $h.q, $h.e, $h.hs, $h.ea) -Compress))
 }
 $groesse = 0
@@ -943,4 +1007,46 @@ $index = [ordered]@{
 }
 $groesse += Schreibe-Js 'index' (ConvertTo-Json -InputObject $index -Compress -Depth 6)
 Write-Host ("Seite: {0} Artikel, {1} Angebote, {2} Kategorie-Dateien, zusammen {3:N1} MB" -f $suche.Count, $angebote.Count, $jeKat.Count, ($groesse / 1MB))
+
+# ---------------------------------------------------------------- Import-Protokoll
+# daten/importlog.json (im Repo, neueste zuerst, die letzten 150 Laeufe) und site/daten/importlog.js fuer den Reiter "Import-Log".
+# Art: taeglich (GitHub, alle Maerkte), vorab (GitHub, nur schnelle Maerkte, wird vom taeglichen Lauf ersetzt),
+#      seite (nur aus der Historie neu aufgebaut, kein Abruf), lokal (am PC)
+$LogDatei = Join-Path (Join-Path $Ordner 'daten') 'importlog.json'
+$log = New-Object Collections.ArrayList
+if (Test-Path $LogDatei) {
+    try { $alt = Lies-Json $LogDatei; foreach ($x in @($alt)) { if ($x) { [void]$log.Add($x) } } } catch { Write-Warning "importlog.json nicht lesbar: $($_.Exception.Message)" }
+}
+$art = if ($NurSeite) { 'seite' } elseif ($RohLesen -and $PSBoundParameters.ContainsKey('Maerkte')) { 'vorab' } elseif ($RohLesen) { 'taeglich' } else { 'lokal' }
+$ausloeser = switch ([string]$env:GITHUB_EVENT_NAME) {
+    'schedule' { 'geplant' } 'workflow_dispatch' { 'manuell gestartet' } 'push' { 'konfig.json geaendert' }
+    default { if ($env:GITHUB_ACTIONS) { [string]$env:GITHUB_EVENT_NAME } else { 'am PC' } }
+}
+$alleMaerkte = @($index.maerkte | ForEach-Object { $_.id })
+$maerkteLog = New-Object Collections.ArrayList
+foreach ($m in $alleMaerkte) {
+    $lm = if ($LogM.Contains($m)) { $LogM[$m] } else { $x = Neuer-LogMarkt; $x['status'] = 'nicht abgerufen'; $x }
+    $lm['entfernt'] = [int]$LogWeg[$m]; $lm['artikel'] = [int]$LogSeite[$m]; $lm['angebote'] = [int]$LogSeiteAkt[$m]; $lm['zuletzt'] = $LogZuletzt[$m]
+    if (-not $LogM.Contains($m) -and -not $lm['artikel'] -and -not $lm['entfernt']) { continue }   # Markt ohne Daten (z. B. nie abgerufen)
+    $o = [ordered]@{ m = $m }; foreach ($kk in $lm.Keys) { $o[$kk] = $lm[$kk] }
+    [void]$maerkteLog.Add($o)
+}
+$eintrag = [ordered]@{
+    zeit      = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ')
+    beginn    = $(if ($LogBeginn) { $LogBeginn } else { $SkriptStart.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') })
+    dauer     = [int]((Get-Date) - $SkriptStart).TotalSeconds
+    art       = $art
+    ausloeser = $ausloeser
+    lauf      = $(if ($env:GITHUB_RUN_ID) { "$($env:GITHUB_SERVER_URL)/$($env:GITHUB_REPOSITORY)/actions/runs/$($env:GITHUB_RUN_ID)" } else { $null })
+    status    = $(if (@($maerkteLog | Where-Object { $_.status -eq 'fehler' }).Count) { 'fehler' } elseif ($fehler.Count) { 'warnung' } else { 'ok' })
+    gesamt    = [ordered]@{ artikel = $suche.Count; angebote = $angebote.Count; neu = $neueArtikel; geaendert = $neuePunkte; entfernt = [int](($LogWeg.Values | Measure-Object -Sum).Sum); historie = $hist.Count; tipps = @($tipps).Count; flugblaetter = $flugblaetter.Count; mb = [math]::Round($groesse / 1MB, 1) }
+    fehler    = @($fehler)
+    maerkte   = $maerkteLog
+}
+[void]$log.Insert(0, $eintrag)
+while ($log.Count -gt 150) { $log.RemoveAt($log.Count - 1) }
+$logZeilen = foreach ($x in $log) { ConvertTo-Json -InputObject $x -Compress -Depth 8 }
+[IO.File]::WriteAllText($LogDatei, "[`n" + (@($logZeilen) -join ",`n") + "`n]`n", $Utf8)
+[void](Schreibe-Js 'importlog' ('[' + (@($logZeilen) -join ',') + ']'))
+Write-Host ("Import-Log: {0} ({1}), {2} Eintraege" -f $art, $eintrag.status, $log.Count)
 if ($fehler.Count) { Write-Warning ("Nicht geladen: " + ($fehler -join ', ')) }

@@ -64,7 +64,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          dateien="daten/historie.json daten/zuordnung.json"
+          dateien="daten/historie.json daten/zuordnung.json daten/importlog.json"
           for versuch in 1 2 3; do
             git add $dateien
             if git diff --cached --quiet; then echo "Keine Aenderung"; exit 0; fi

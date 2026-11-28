@@ -86,7 +86,7 @@ var knopf = document.createElement('button');
 knopf.setAttribute('role', 'tab'); knopf.id = 'r-einkaeufe'; knopf.setAttribute('aria-selected', 'false'); knopf.textContent = 'Einkäufe';
 reiter.appendChild(knopf);
 var bereich = document.createElement('section');
-bereich.id = 'einkaeufe'; bereich.hidden = true;
+bereich.id = 'einkaeufe'; bereich.hidden = true; bereich.className = 'eigener-reiter';
 bereich.style.gridColumn = '1 / -1';
 document.querySelector('main').after(bereich);
 
@@ -96,25 +96,39 @@ knopfM.setAttribute('role', 'tab'); knopfM.id = 'r-meine'; knopfM.setAttribute('
 knopfM.innerHTML = 'Meine Artikel<span class="ma-zahl" id="ma-zahl" hidden></span>';
 reiter.insertBefore(knopfM, knopf);
 var bereichM = document.createElement('section');
-bereichM.id = 'meine'; bereichM.hidden = true;
+bereichM.id = 'meine'; bereichM.hidden = true; bereichM.className = 'eigener-reiter';
 bereichM.style.gridColumn = '1 / -1';
 bereich.after(bereichM);
 
-// welche: '' (Angebote/Alle), 'ek' (Einkaeufe), 'ma' (Meine Artikel)
+// Eigene Reiter (statt Angebote/Alle): Einkaeufe, Meine Artikel und weitere ueber window.PT_REITER(...)
+var EIGENE = {
+  ek: { knopf: knopf, bereich: bereich, laden: function () { laden(); } },
+  ma: { knopf: knopfM, bereich: bereichM, laden: function () { ladeMeine(); } }
+};
+// welche: '' (Angebote/Alle) oder Schluessel aus EIGENE
 function zeige(welche) {
   var an = !!welche;
-  bereich.hidden = welche !== 'ek';
-  bereichM.hidden = welche !== 'ma';
+  Object.keys(EIGENE).forEach(function (k) { EIGENE[k].bereich.hidden = k !== welche; EIGENE[k].knopf.setAttribute('aria-selected', k === welche); });
   document.querySelector('main').hidden = an;
   if ($('katnav')) $('katnav').hidden = an;
   document.querySelector('.filter').hidden = an;
   $('unter').hidden = an || !$('unter').innerHTML;
-  knopf.setAttribute('aria-selected', welche === 'ek');
-  knopfM.setAttribute('aria-selected', welche === 'ma');
-  if (an) { $('r-angebote').setAttribute('aria-selected', 'false'); $('r-alle').setAttribute('aria-selected', 'false'); if (welche === 'ek') laden(); else ladeMeine(); }
+  if (an) { $('r-angebote').setAttribute('aria-selected', 'false'); $('r-alle').setAttribute('aria-selected', 'false'); EIGENE[welche].laden(); }
 }
 knopf.onclick = function () { zeige('ek'); };
 knopfM.onclick = function () { zeige('ma'); };
+// Weitere Reiter anmelden (z. B. protokoll.js): liefert den Bereich zum Befuellen
+window.PT_REITER = function (id, titel, beimOeffnen) {
+  var k = document.createElement('button');
+  k.setAttribute('role', 'tab'); k.id = 'r-' + id; k.setAttribute('aria-selected', 'false'); k.textContent = titel;
+  reiter.appendChild(k);
+  var b = document.createElement('section');
+  b.id = id; b.hidden = true; b.className = 'eigener-reiter'; b.style.gridColumn = '1 / -1';
+  bereichM.after(b);
+  EIGENE[id] = { knopf: k, bereich: b, laden: function () { beimOeffnen(b); } };
+  k.onclick = function () { zeige(id); };
+  return b;
+};
 // in der Capture-Phase, damit die Hauptliste danach (onclick in index.html) wieder gezeichnet wird
 $('r-angebote').addEventListener('click', function () { zeige(''); }, true);
 $('r-alle').addEventListener('click', function () { zeige(''); }, true);
