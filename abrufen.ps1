@@ -15,6 +15,7 @@
 param(
     [string[]]$Maerkte = @('billa', 'penny', 'hofer', 'lidl', 'tchibo', 'spar'),
     [int]$TageAnzeigen = 7,      # Artikel, die so lange nicht mehr gesehen wurden, fehlen auf der Seite
+    [int]$TageAnzeigenNurAngebote = 90,   # ... ausser bei Maerkten, die nur mit Angeboten abgerufen werden (Spar)
     [int]$TageBehalten = 400,    # ... und fliegen nach so vielen Tagen aus der Historie
     [string]$RohSchreiben = '',  # Ordner: nur abrufen und Rohdaten je Markt dorthin schreiben, dann Ende
     [string]$RohLesen = '',      # Ordner: statt abzurufen die Rohdaten von dort lesen
@@ -904,13 +905,16 @@ Write-Host ("Historie: {0} Artikel, {1} neu, {2} Preisaenderungen" -f $hist.Coun
 # ---------------------------------------------------------------- Dateien fuer die Seite (site/daten/)
 # index.js     Uebersicht: Stand, Maerkte, Kategorien mit Anzahl, Schwellen
 # angebote.js  alle Artikel mit laufender oder kommender Aktion (inkl. Verlauf)
-# suche.js     kompakter Suchindex aller Artikel [id, Name, Markt, Kat, Unterkat, Preis, Aktionspreis, Menge, Einheit, Hersteller, EAN (nur Lidl)]
+# suche.js     kompakter Suchindex aller Artikel [id, Name, Markt, Kat, Unterkat, Preis, Aktionspreis, Menge, Einheit, Hersteller, EAN (nur Lidl), zuletzt gesehen (nur wenn nicht heute)]; Aktionspreis nur bei heute laufender Aktion
 # kat-<id>.js  alle Artikel einer Kategorie (inkl. Verlauf)
 # Format: PT_LADE("<name>", <daten>); - funktioniert auch direkt von der Festplatte (file://)
 $ausOrdner = Join-Path (Join-Path $Ordner 'site') 'daten'
 [void](New-Item -ItemType Directory -Force $ausOrdner)
 Get-ChildItem $ausOrdner -Filter '*.js' -ErrorAction SilentlyContinue | Remove-Item -Force
 $abAnzeige = [DateTime]::ParseExact($Heute, 'yyyy-MM-dd', $Inv).AddDays(-$TageAnzeigen).ToString('yyyy-MM-dd')
+# Spar wird nur mit Angeboten abgerufen: Spar-Artikel ohne Aktion bleiben deshalb laenger mit dem zuletzt bekannten
+# Preis auf der Seite (fuer Suche, Preisvergleich und "Meine Artikel"); die Seite zeigt dazu "Preis vom ..."
+$abAnzeigeNurAngebote = [DateTime]::ParseExact($Heute, 'yyyy-MM-dd', $Inv).AddDays(-$TageAnzeigenNurAngebote).ToString('yyyy-MM-dd')
 function Artikel-Json([string]$Key) { return '{"id":' + (ConvertTo-Json -InputObject $Key -Compress) + ',' + $ej[$Key].Substring(1) }
 function Schreibe-Js([string]$Name, [string]$Json) {
     $text = 'PT_LADE(' + (ConvertTo-Json -InputObject $Name -Compress) + ',' + $Json + ");`n"
@@ -922,7 +926,7 @@ $anzahl = @{}; $anzahlUk = @{}; $anzahlAkt = @{}; $anzahlAktUk = @{}
 $LogSeite = @{}; $LogSeiteAkt = @{}; $LogZuletzt = @{}
 foreach ($key in $hist.Keys) {
     $h = $hist[$key]
-    if ($h.z -lt $abAnzeige) { continue }
+    if ($h.z -lt $abAnzeige -and -not ($SparNurAngebote -and $h.m -eq 'spar' -and $h.z -ge $abAnzeigeNurAngebote)) { continue }
     $k = if ($h.k) { [string]$h.k } else { 'sonstiges' }
     if (-not $jeKat.ContainsKey($k)) { $jeKat[$k] = New-Object Collections.Generic.List[string] }
     $aj = Artikel-Json $key
@@ -936,7 +940,10 @@ foreach ($key in $hist.Keys) {
     $LogSeite[$mm] = 1 + [int]$LogSeite[$mm]
     if ($inAktion) { $LogSeiteAkt[$mm] = 1 + [int]$LogSeiteAkt[$mm] }
     if (-not $LogZuletzt[$mm] -or $h.z -gt $LogZuletzt[$mm]) { $LogZuletzt[$mm] = $h.z }
-    $suche.Add((ConvertTo-Json -InputObject @($key, $h.n, $h.m, $k, $h.uk, $lp[1], $lp[2], $h.q, $h.e, $h.hs, $h.ea) -Compress))
+    # Aktionspreis nur, wenn die Aktion heute laeuft; Artikel, die heute nicht gesehen wurden, bekommen ihr Datum mit (Index 11)
+    $zeile = @($key, $h.n, $h.m, $k, $h.uk, $lp[1], $(if ($inAktion) { $lp[2] } else { $null }), $h.q, $h.e, $h.hs, $h.ea)
+    if ($h.z -ne $Heute) { $zeile += $h.z }
+    $suche.Add((ConvertTo-Json -InputObject $zeile -Compress))
 }
 $groesse = 0
 foreach ($k in $jeKat.Keys) { $groesse += Schreibe-Js "kat-$k" ('[' + ($jeKat[$k] -join ',') + ']') }

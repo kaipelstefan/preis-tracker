@@ -417,6 +417,7 @@ function bewerteMeinen(PT, e) {
   e.r = r && !r.kompakt ? r : null;
   if (!e.r && !z) { e.status = 'weg'; return e; }
   e.markt = z ? z[2] : (e.r ? e.r.a.m : letzt.markt);
+  e.stand = PT.altStand(e.r ? e.r.a.z : z[11]);   // zuletzt gesehener Preis (Spar ohne Aktion)
   e.anzeige = e.r ? e.r.a.n : z[1];
   var q = e.r ? e.r.q : z[7], einh = e.r ? e.r.a.e : z[8];
   e.packung = q ? PT.packung(q, einh) : '';
@@ -520,7 +521,7 @@ function zeileMeine(PT, e) {
   return '<li class="ma-z' + (e.status === 'aktion' ? ' ma-aktion' : e.status === 'bald' ? ' ma-bald' : '') + '">' + PT.bild(e.id) +
     '<div><a data-artikel="' + esc(e.id) + '">' + esc(e.anzeige || e.name) + '</a>' +
     ' <button class="ek-zuordnen" data-zuordnen="' + l.pos + '" data-rechnung="' + l.rechnung + '" title="Bon: „' + esc(l.bon) + '“ – Zuordnung ändern">✎</button>' +
-    '<div class="ma-meta">' + marktHtml(e.markt || l.markt) + (e.packung ? '<span>' + esc(e.packung) + '</span>' : '') + '</div>' +
+    '<div class="ma-meta">' + marktHtml(e.markt || l.markt) + (e.packung ? '<span>' + esc(e.packung) + '</span>' : '') + (e.stand ? '<span class="ma-leise" title="Spar wird nur mit Angeboten abgerufen">Preis vom ' + PT.datumKurz(e.stand) + '</span>' : '') + '</div>' +
     '<div class="ma-meta">' + meta.join(' · ') + '</div>' +
     '<div class="ma-status">' + st.join('') + '</div></div>' +
     '<div class="ma-preis">' + preis + '</div></li>';

@@ -199,6 +199,7 @@ table.vgl td { vertical-align: top; }
 .zeit { font-size: 12px; margin-top: 3px; color: var(--leise); }
 .auch { font-size: 12px; margin-top: 3px; color: var(--leise); }
 .auch b { color: var(--text); font-weight: 600; }
+.alt-preis { color: var(--mittel); }
 .zeit.z-ok { color: var(--gut); }
 .zeit.z-knapp { color: var(--schlecht); font-weight: 600; }
 .zeit.z-bald { color: var(--akzent); }
@@ -615,7 +616,7 @@ function auchBeiHtml(id) {
   var v = SUCHE ? vergleich(id) : null; if (!v) return '';
   var je = {};
   v.liste.forEach(function (x) { if (x.m !== v.ich.m && !je[x.m]) je[x.m] = x; });
-  var t = Object.keys(je).map(function (m) { var x = je[m]; return esc(MARKTNAME[m] || m) + ' <b>' + euro(x.p) + '</b>' + (x.aktion ? ' (Aktion)' : ''); });
+  var t = Object.keys(je).map(function (m) { var x = je[m]; return esc(MARKTNAME[m] || m) + ' <b>' + euro(x.p) + '</b>' + (x.aktion ? ' (Aktion)' : '') + (x.stand ? ' (Preis vom ' + datumKurz(x.stand) + ')' : ''); });
   return t.length ? '<div class="auch">⇄ auch bei ' + t.join(' · ') + '</div>' : '';
 }
 // Vergleich fuer einen Artikel: gleiche Ware in den gewaehlten Maerkten, guenstigste zuerst
@@ -623,7 +624,7 @@ function preisJetzt(id) { var r = POOL[id]; if (r && !r.kompakt) return r.bezahl
 function vergleich(id) {
   var g = GRUPPE[id]; if (!g) return null;
   var l = g.filter(function (x) { return SUCHE_ID[x] && Z.maerkte.has(SUCHE_ID[x][2]) && !ausgeblendet.has(x); })
-    .map(function (x) { var z = SUCHE_ID[x]; return { id: x, m: z[2], n: z[1], p: preisJetzt(x), aktion: z[6] != null }; })
+    .map(function (x) { var z = SUCHE_ID[x], r = POOL[x]; return { id: x, m: z[2], n: z[1], p: preisJetzt(x), aktion: r && !r.kompakt ? r.inAktion : z[6] != null, stand: altStand(z[11]) }; })
     .filter(function (x) { return x.p != null; })
     .sort(function (a, b) { return a.p - b.p; });
   if (new Set(l.map(function (x) { return x.m; })).size < 2) return null;
@@ -639,7 +640,7 @@ function mk(hs) { var s = markeSauber(hs).toLowerCase(); return s && s !== '-' ?
 var MARKE_NAME = { '-': 'ohne Angabe' };
 function kompakt(z) {
   // Indexzeile [id, Name, Markt, Kat, Unterkat, Preis, Aktionspreis, Menge, Einheit] -> Kurz-Artikel
-  return POOL[z[0]] || KOMP[z[0]] || (KOMP[z[0]] = auswerten({ id: z[0], n: z[1], m: z[2], k: z[3], uk: z[4], q: z[7], e: z[8], hs: z[9], a: D.heute, z: D.heute, p: [[D.heute, z[5], z[6], z[7], null]], _kompakt: true }));
+  return POOL[z[0]] || KOMP[z[0]] || (KOMP[z[0]] = auswerten({ id: z[0], n: z[1], m: z[2], k: z[3], uk: z[4], q: z[7], e: z[8], hs: z[9], a: D.heute, z: z[11] || D.heute, p: [[D.heute, z[5], z[6], z[7], null]], _kompakt: true }));
 }
 
 // ------------------------------------------------------------------ Ausblenden und Favoriten (lokal im Browser)
@@ -875,6 +876,13 @@ function sortiere(l) {
 
 var BEWERTUNG_TEXT = { echt: 'Echtes Angebot', maessig: 'Mäßig', lockvogel: 'Lockvogel', neu: 'Noch kein Verlauf' };
 
+// Artikel, die heute (und gestern) nicht gesehen wurden - vor allem Spar ohne Aktion, Spar wird nur mit Angeboten
+// abgerufen: Preis ist der zuletzt bekannte, mit Datum
+function altStand(z) { return z && tag(z) < HEUTE - TAG ? tag(z) : null; }
+function standHtml(a) {
+  var t = altStand(a.z); if (!t) return '';
+  return '<span class="alt-preis" title="Zuletzt im Online-Shop gesehen – der Preis kann sich seither geändert haben">Preis vom ' + datumKurz(t) + '</span>';
+}
 function zeitHtml(r, tagName) {
   var z = zeitraum(r); if (!z) return '';
   return '<' + tagName + ' class="zeit ' + z.klasse + '">⏱ ' + esc(z.text) + '</' + tagName + '>';
@@ -888,6 +896,7 @@ function zeileHtml(r) {
   h += '<div class="meta"><span class="markt m-' + a.m + '">' + esc(MARKTNAME[a.m] || a.m) + '</span>' + markeHtml(a) + '<span>' + packung(r.q, a.e) + '</span><span>' + esc(katText(a)) + '</span>';
   if (r.inAktion && r.letzt.text) h += '<span>' + esc(r.letzt.text) + '</span>';
   if (ausgeblendet.has(a.id)) h += '<span>(ausgeblendet)</span>';
+  h += standHtml(a);
   h += '</div>' + zeitHtml(r, 'div') + auchBeiHtml(a.id) + '</div>';
   h += '<div class="preis"><b>' + euro(r.bezahlt) + '</b>' + (r.inAktion ? '<s>' + euro(r.normal) + '</s>' : '');
   if (!(a.e === 'stk' && r.q === 1)) h += '<span class="je">' + euro(r.einheitspreis) + ' / ' + einheit(a.e) + '</span>';
@@ -983,7 +992,7 @@ function vglDetail(id) {
   v.liste.forEach(function (x, i) {
     var diff = x.p - v.liste[0].p;
     h += '<tr' + (x.id === id ? ' class="ich"' : ' data-vgl="' + esc(x.id) + '" tabindex="0"') + '><td><span class="markt m-' + x.m + '">' + esc(MARKTNAME[x.m] || x.m) + '</span></td><td>' + esc(x.n) + (x.id === id ? ' <span style="color:var(--leise)">(dieser)</span>' : '') + '</td>' +
-      '<td style="text-align:right;white-space:nowrap"><b>' + euro(x.p) + '</b>' + (x.aktion ? ' <span class="badge b-neu">Aktion</span>' : '') + '<br><span style="color:var(--leise);font-size:12px">' + (i === 0 || diff < 0.005 ? 'günstigster' : '+ ' + euro(diff)) + '</span></td></tr>';
+      '<td style="text-align:right;white-space:nowrap"><b>' + euro(x.p) + '</b>' + (x.aktion ? ' <span class="badge b-neu">Aktion</span>' : '') + '<br><span style="color:var(--leise);font-size:12px">' + (i === 0 || diff < 0.005 ? 'günstigster' : '+ ' + euro(diff)) + (x.stand ? ' · Preis vom ' + datumKurz(x.stand) : '') + '</span></td></tr>';
   });
   return h + '</table><p style="color:var(--leise);font-size:12px;margin:4px 0 0">Automatisch erkannt über Hersteller, Packungsgröße und Namen – bitte im Zweifel im Shop prüfen.</p>';
 }
@@ -995,7 +1004,7 @@ function kachelHtml(r) {
   h += '<div class="kachel-preis"><b>' + euro(r.bezahlt) + '</b>' + (r.inAktion ? '<s>' + euro(r.normal) + '</s>' : '') + '</div>';
   if (!(a.e === 'stk' && r.q === 1)) h += '<div class="kachel-je">' + euro(r.einheitspreis) + ' / ' + einheit(a.e) + '</div>';
   h += '<div class="kachel-name">' + esc(a.n) + '</div>';
-  h += '<div class="meta"><span class="markt m-' + a.m + '">' + esc(MARKTNAME[a.m] || a.m) + '</span>' + markeHtml(a) + '<span>' + packung(r.q, a.e) + '</span></div>';
+  h += '<div class="meta"><span class="markt m-' + a.m + '">' + esc(MARKTNAME[a.m] || a.m) + '</span>' + markeHtml(a) + '<span>' + packung(r.q, a.e) + '</span>' + standHtml(a) + '</div>';
   if (r.inAktion && r.letzt.text) h += '<div class="meta">' + esc(r.letzt.text) + '</div>';
   h += zeitHtml(r, 'div') + auchBeiHtml(a.id);
   var marken = markenHtml(r);
@@ -1157,7 +1166,7 @@ function oeffne(id) {
   h += '<button class="zu" id="zu" aria-label="Schließen">×</button>';
   if (a.b) h += bildHtml(a, 'bild-gross', 'gross');
   h += '<h2>' + esc(a.n) + '</h2>';
-  h += '<div class="meta" style="color:var(--leise);font-size:13px;display:flex;gap:8px;flex-wrap:wrap"><span class="markt m-' + a.m + '">' + esc(MARKTNAME[a.m]) + '</span>' + markeHtml(a) + '<span>' + packung(r.q, a.e) + '</span><span>' + esc(katText(a)) + '</span><span>beobachtet seit ' + datum(tag(a.a)) + '</span></div>';
+  h += '<div class="meta" style="color:var(--leise);font-size:13px;display:flex;gap:8px;flex-wrap:wrap"><span class="markt m-' + a.m + '">' + esc(MARKTNAME[a.m]) + '</span>' + markeHtml(a) + '<span>' + packung(r.q, a.e) + '</span><span>' + esc(katText(a)) + '</span><span>beobachtet seit ' + datum(tag(a.a)) + '</span>' + standHtml(a) + '</div>';
   h += zeitHtml(r, 'p');
   h += '<div class="kat-zeile">Kategorie: <b>' + esc(KATNAME[a.k] || a.k || '–') + (UKNAME[a.k + '/' + a.uk] ? ' › ' + esc(UKNAME[a.k + '/' + a.uk]) : '') + '</b>' +
     (KORR[a.id] ? ' <span class="badge b-neu">von dir korrigiert</span>' : '') + ' <button class="knopf-leise" id="ka-auf">✎ ändern</button></div><div id="ka-form" class="kat-aendern" hidden></div>';
@@ -1277,7 +1286,7 @@ window.PT = { D: D, POOL: POOL, ladeSuche: ladeSuche, SUCHE_ID: SUCHE_ID, oeffne
   // kleines Produktbild (volle Artikeldaten noetig) und Nachladen der Kategorie-Dateien fuer eine Liste von ids
   bild: function (id) { var r = POOL[id]; return r && !r.kompakt ? bildHtml(r.a, 'bild', 'klein') : '<div class="bild bild-leer" aria-hidden="true">🛒</div>'; },
   ladeVoll: function (ids) { var ks = {}; ids.forEach(function (id) { var z = SUCHE_ID[id]; if (z && z[3] && !KATDATEN[z[3]]) ks[z[3]] = 1; }); return Promise.all(Object.keys(ks).map(function (k) { return ladeKat(k).catch(function () {}); })); },
-  lade: lade, zeitraum: zeitraum, prozent: prozent, datumKurz: datumKurz, BEWERTUNG_TEXT: BEWERTUNG_TEXT, HEUTE: HEUTE_LOKAL,
+  lade: lade, altStand: altStand, zeitraum: zeitraum, prozent: prozent, datumKurz: datumKurz, BEWERTUNG_TEXT: BEWERTUNG_TEXT, HEUTE: HEUTE_LOKAL,
   esc: esc, packung: packung, MARKTNAME: MARKTNAME, mk: mk, vglWoerter: vglWoerter, gruppe: function (id) { return GRUPPE[id]; }, vergleich: vergleich,
   schliesse: schliesse, zeigeBlatt: function (html) { if (window.PT_SCAN_STOPP) window.PT_SCAN_STOPP(); $('blatt').innerHTML = html; document.body.classList.add('offen'); } };
 
