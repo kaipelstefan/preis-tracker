@@ -197,6 +197,8 @@ table.vgl td { vertical-align: top; }
 [hidden] { display: none !important; }
 /* Aktionszeitraum */
 .zeit { font-size: 12px; margin-top: 3px; color: var(--leise); }
+.auch { font-size: 12px; margin-top: 3px; color: var(--leise); }
+.auch b { color: var(--text); font-weight: 600; }
 .zeit.z-ok { color: var(--gut); }
 .zeit.z-knapp { color: var(--schlecht); font-weight: 600; }
 .zeit.z-bald { color: var(--akzent); }
@@ -577,11 +579,44 @@ function bildeGruppen(S) {
     if (par[aid] === undefined) par[aid] = aid; if (par[bid] === undefined) par[bid] = bid;
     par[wurzel(aid)] = wurzel(bid);
   });
+  // Dieselbe Ware mehrfach im selben Markt (z. B. Lidl mit zwei Artikelnummern fuer das Ölz Super Soft Sandwich):
+  // gleicher Hersteller, gleiche Packung, gleicher Name -> in dieselbe Gruppe
+  Object.keys(bloecke).forEach(function (key) {
+    var L = bloecke[key]; if (L.length < 2) return;
+    var sig = {};
+    L.forEach(function (a) {
+      var s = a.m + '|' + a.qk + '|' + a.b.join(' ') + '|' + vglWoerter(a.n).join(' '), b = sig[s];
+      if (!b) { sig[s] = a; return; }
+      if (par[a.id] === undefined) par[a.id] = a.id; if (par[b.id] === undefined) par[b.id] = b.id;
+      par[wurzel(a.id)] = wurzel(b.id);
+    });
+  });
   var gr = {};
   Object.keys(par).forEach(function (id) { var w = wurzel(id); (gr[w] = gr[w] || []).push(id); });
   GRUPPE = {};
   Object.keys(gr).forEach(function (w) { gr[w].forEach(function (id) { GRUPPE[id] = gr[w]; }); });
   if (window.console) console.log('Preisvergleich: ' + Object.keys(gr).length + ' Artikel in mehreren Maerkten (' + (Date.now() - t0) + ' ms)');
+}
+// Liste: dieselbe Ware aus mehreren Maerkten nur einmal zeigen, und zwar den guenstigsten Treffer der Liste
+// (bei gleichem Preis den, der nach der Sortierung vorne steht). Die anderen Maerkte stehen in der Zeile ("auch bei").
+function zusammenfassen(l) {
+  if (!SUCHE) return l;
+  var best = {};
+  l.forEach(function (r) { var g = GRUPPE[r.a.id]; if (!g) return; var b = best[g[0]]; if (!b || r.bezahlt < b.bezahlt - 0.004) best[g[0]] = r; });
+  return l.filter(function (r) { var g = GRUPPE[r.a.id]; return !g || best[g[0]] === r; });
+}
+// Favorit gilt fuer die ganze Gruppe: wer das Sandwich bei Billa merkt, sieht auch das Lidl-Angebot
+function favGruppe(id) {
+  if (favoriten.has(id)) return true;
+  var g = GRUPPE[id]; return !!g && g.some(function (x) { return favoriten.has(x); });
+}
+// "auch bei Billa 2,99 (Aktion) · Spar 3,69" - je anderem Markt der guenstigste Preis
+function auchBeiHtml(id) {
+  var v = SUCHE ? vergleich(id) : null; if (!v) return '';
+  var je = {};
+  v.liste.forEach(function (x) { if (x.m !== v.ich.m && !je[x.m]) je[x.m] = x; });
+  var t = Object.keys(je).map(function (m) { var x = je[m]; return esc(MARKTNAME[m] || m) + ' <b>' + euro(x.p) + '</b>' + (x.aktion ? ' (Aktion)' : ''); });
+  return t.length ? '<div class="auch">⇄ auch bei ' + t.join(' · ') + '</div>' : '';
 }
 // Vergleich fuer einen Artikel: gleiche Ware in den gewaehlten Maerkten, guenstigste zuerst
 function preisJetzt(id) { var r = POOL[id]; if (r && !r.kompakt) return r.bezahlt; var z = SUCHE_ID[id]; return z ? (z[6] != null ? z[6] : z[5]) : null; }
@@ -615,10 +650,12 @@ var ausgeblendet = new Set(ladeAus());
 var FAV_KEY = 'preis-tracker-favoriten';
 var favoriten = new Set((function () { try { return JSON.parse(localStorage.getItem(FAV_KEY) || '[]'); } catch (e) { return []; } })());
 function schalteFav(id) {
-  if (favoriten.has(id)) favoriten.delete(id); else favoriten.add(id);
+  // Favorit gilt fuer die ganze Gruppe (gleiche Ware in mehreren Maerkten): Entfernen nimmt die ganze Gruppe heraus
+  if (favGruppe(id)) { favoriten.delete(id); (GRUPPE[id] || []).forEach(function (x) { favoriten.delete(x); }); }
+  else favoriten.add(id);
   try { localStorage.setItem(FAV_KEY, JSON.stringify(Array.from(favoriten))); } catch (e) {}
 }
-function sternHtml(id) { var an = favoriten.has(id); return '<button class="stern" data-fav="' + esc(id) + '" aria-pressed="' + an + '" aria-label="' + (an ? 'Aus Favoriten entfernen' : 'Als Favorit merken') + '" title="' + (an ? 'Aus Favoriten entfernen' : 'Als Favorit merken') + '">' + (an ? '★' : '☆') + '</button>'; }
+function sternHtml(id) { var an = favGruppe(id); return '<button class="stern" data-fav="' + esc(id) + '" aria-pressed="' + an + '" aria-label="' + (an ? 'Aus Favoriten entfernen' : 'Als Favorit merken') + '" title="' + (an ? 'Aus Favoriten entfernen' : 'Als Favorit merken') + '">' + (an ? '★' : '☆') + '</button>'; }
 
 // ------------------------------------------------------------------ Zustand / Filter
 var Z = { reiter: 'angebote', maerkte: new Set(D.maerkte.map(function (m) { return m.id; })), kategorie: '', unter: '', bewertung: '', sort: '', suche: '', zeigeAus: false, nurFav: false, ansicht: 'liste', limit: 100, marken: new Set(), nurVgl: false };
@@ -657,10 +694,12 @@ function bestand(reiter) {
   if (Z.nurFav) {
     // Favoriten ueber alle Kategorien: deren Kategorie-Dateien nachladen
     if (!SUCHE) { ladeHinweis = 'Favoriten werden geladen …'; ladeSuche().then(zeichne); return null; }
-    var fehlt = {}; favoriten.forEach(function (id) { if (!POOL[id] && SUCHE_ID[id]) fehlt[SUCHE_ID[id][3]] = 1; });
+    // dazu dieselbe Ware in anderen Maerkten (Gruppe des Favoriten)
+    var ids = {}; favoriten.forEach(function (id) { ids[id] = 1; (GRUPPE[id] || []).forEach(function (x) { ids[x] = 1; }); });
+    var fehlt = {}; Object.keys(ids).forEach(function (id) { if (!POOL[id] && SUCHE_ID[id]) fehlt[SUCHE_ID[id][3]] = 1; });
     var ks = Object.keys(fehlt);
     if (ks.length) { ladeHinweis = 'Favoriten werden geladen …'; Promise.all(ks.map(ladeKat)).then(zeichne); return null; }
-    var l = []; favoriten.forEach(function (id) { if (POOL[id]) l.push(POOL[id]); });
+    var l = []; Object.keys(ids).forEach(function (id) { if (POOL[id]) l.push(POOL[id]); });
     return l;
   }
   if (Z.suche.trim().length >= 2 || Z.marken.size || Z.nurVgl) {
@@ -688,7 +727,7 @@ function gefiltert(ohneUnter, reiter, ohneMarke) {
 // alle Filter ausser Markt und Kategorie
 function passtOhneKat(r, nurAngebote, bald, q) {
   if (!Z.zeigeAus && ausgeblendet.has(r.a.id)) return false;
-  if (Z.nurFav && !favoriten.has(r.a.id)) return false;
+  if (Z.nurFav && !favGruppe(r.a.id)) return false;
   if (nurAngebote) { if (bald ? !r.vorschau : !r.inAktion) return false; }
   if (Z.bewertung === 'flag') { if (!r.flags.length) return false; }
   else if (Z.bewertung && !bald && r.bewertung !== Z.bewertung) return false;
@@ -720,7 +759,7 @@ function navZahlen() {
       if (!Z.maerkte.has(z[2])) return;
       if (Z.marken.size && !Z.marken.has(mk(z[9]))) return;
       if (!Z.zeigeAus && ausgeblendet.has(z[0])) return;
-      if (Z.nurFav && !favoriten.has(z[0])) return;
+      if (Z.nurFav && !favGruppe(z[0])) return;
       if (q.length) { var n = z[1].toLowerCase(); for (var i = 0; i < q.length; i++) if (n.indexOf(q[i]) < 0) return; }
       if (Z.nurVgl && !vglPasst(z[0], false)) return;
       zaehle(z[3], z[4]);
@@ -849,7 +888,7 @@ function zeileHtml(r) {
   h += '<div class="meta"><span class="markt m-' + a.m + '">' + esc(MARKTNAME[a.m] || a.m) + '</span>' + markeHtml(a) + '<span>' + packung(r.q, a.e) + '</span><span>' + esc(katText(a)) + '</span>';
   if (r.inAktion && r.letzt.text) h += '<span>' + esc(r.letzt.text) + '</span>';
   if (ausgeblendet.has(a.id)) h += '<span>(ausgeblendet)</span>';
-  h += '</div>' + zeitHtml(r, 'div') + '</div>';
+  h += '</div>' + zeitHtml(r, 'div') + auchBeiHtml(a.id) + '</div>';
   h += '<div class="preis"><b>' + euro(r.bezahlt) + '</b>' + (r.inAktion ? '<s>' + euro(r.normal) + '</s>' : '');
   if (!(a.e === 'stk' && r.q === 1)) h += '<span class="je">' + euro(r.einheitspreis) + ' / ' + einheit(a.e) + '</span>';
   h += '</div>';
@@ -958,7 +997,7 @@ function kachelHtml(r) {
   h += '<div class="kachel-name">' + esc(a.n) + '</div>';
   h += '<div class="meta"><span class="markt m-' + a.m + '">' + esc(MARKTNAME[a.m] || a.m) + '</span>' + markeHtml(a) + '<span>' + packung(r.q, a.e) + '</span></div>';
   if (r.inAktion && r.letzt.text) h += '<div class="meta">' + esc(r.letzt.text) + '</div>';
-  h += zeitHtml(r, 'div');
+  h += zeitHtml(r, 'div') + auchBeiHtml(a.id);
   var marken = markenHtml(r);
   if (marken) h += '<div class="marken">' + marken + '</div>';
   return h + '</li>';
@@ -991,10 +1030,16 @@ function zeichneUnter(basis) {
 function favZahlen() {
   // Favoriten gesamt und davon in Aktion (aus vollen Daten, sonst aus dem Suchindex)
   var n = 0, akt = 0;
+  // "in Aktion" zaehlt auch, wenn dieselbe Ware in einem anderen Markt gerade in Aktion ist
+  function inAktion(id) {
+    var r = POOL[id], z = SUCHE_ID[id], m = z ? z[2] : (r ? r.a.m : null);
+    if (!Z.maerkte.has(m)) return false;
+    return r && !r.kompakt ? r.inAktion : !!z && z[6] != null;
+  }
   favoriten.forEach(function (id) {
-    var r = POOL[id];
-    if (r) { n++; if (r.inAktion) akt++; return; }
-    var z = SUCHE_ID[id]; if (z) { n++; if (z[6] != null) akt++; }
+    if (!POOL[id] && !SUCHE_ID[id]) return;
+    n++;
+    if ((GRUPPE[id] || [id]).some(inAktion)) akt++;
   });
   return { n: n, akt: akt };
 }
@@ -1035,7 +1080,7 @@ function zeichne() {
     $('liste').innerHTML = uebersichtHtml(); $('mehr').hidden = true;
     return;
   }
-  l = sortiere(l);
+  l = zusammenfassen(sortiere(l));
   var gruppiert = Z.nurFav && Z.reiter === 'alle';
   if (gruppiert) l = l.filter(function (r) { return r.inAktion; }).concat(l.filter(function (r) { return !r.inAktion; }));
   zeichneUnter(Z.kategorie ? gefiltert(true) : null);
@@ -1132,7 +1177,7 @@ function oeffne(id) {
   h += '</table>';
   h += '<div id="kaeufe"></div>';
   var aus = ausgeblendet.has(a.id);
-  h += '<div class="aktionen"><button id="fav-detail">' + (favoriten.has(a.id) ? '★ Favorit' : '☆ Als Favorit merken') + '</button><a href="' + esc(a.u) + '" target="_blank" rel="noopener">Im Shop ansehen ↗</a><button id="ausblenden">' + (aus ? 'Wieder einblenden' : 'Nicht relevant – ausblenden') + '</button></div>';
+  h += '<div class="aktionen"><button id="fav-detail">' + (favGruppe(a.id) ? '★ Favorit' : '☆ Als Favorit merken') + '</button><a href="' + esc(a.u) + '" target="_blank" rel="noopener">Im Shop ansehen ↗</a><button id="ausblenden">' + (aus ? 'Wieder einblenden' : 'Nicht relevant – ausblenden') + '</button></div>';
   h += '<p style="color:var(--leise);font-size:12px;margin-top:10px">Ausblenden gilt nur in diesem Browser. Dauerhaft für alle: <code>"' + esc(a.id) + '"</code> in <code>konfig.json</code> unter <code>ausgeblendet</code> eintragen.</p>';
   if (window.PT_SCAN_STOPP) window.PT_SCAN_STOPP();
   $('blatt').innerHTML = h;
@@ -1141,7 +1186,7 @@ function oeffne(id) {
   $('regal-preis').oninput = function () { $('regal-urteil').innerHTML = regalUrteil(r, this.value); };
   $('ka-auf').onclick = function () { katFormular(r); };
   $('zu').onclick = schliesse;
-  $('fav-detail').onclick = function () { schalteFav(a.id); this.textContent = favoriten.has(a.id) ? '★ Favorit' : '☆ Als Favorit merken'; zeichne(); };
+  $('fav-detail').onclick = function () { schalteFav(a.id); this.textContent = favGruppe(a.id) ? '★ Favorit' : '☆ Als Favorit merken'; zeichne(); };
   $('ausblenden').onclick = function () {
     if (ausgeblendet.has(a.id)) ausgeblendet.delete(a.id); else ausgeblendet.add(a.id);
     speichereAus(Array.from(ausgeblendet)); schliesse(); zeichne();
