@@ -509,15 +509,17 @@ bereichM.addEventListener('click', function (ev) {
   if (a) { ev.preventDefault(); window.PT.ladeSuche().then(function () { window.PT.oeffne(a.dataset.artikel); }); }
 });
 
-// Zahl der Artikel in Aktion schon beim Seitenaufruf am Reiter zeigen (nur ueber den Suchindex, ohne Kategorie-Dateien)
+// Zahl der Artikel in Aktion schon beim Seitenaufruf am Reiter zeigen, ohne Kategorie-Dateien.
+// Jede laufende Aktion steht in angebote.js (beim Start immer geladen und ausgewertet). Der Suchindex taugt dafuer
+// nicht: dort steht der letzte Aktionspreis auch dann noch, wenn der Artikel zuletzt vor Tagen gesehen wurde.
 if (!lokal) warte(function (PT) {
   holeJson('einkaeufe.php').then(function (d) {
     if (!DATEN) DATEN = d;
-    return PT.ladeSuche().then(function () {
+    return PT.lade('angebote').then(function () {
       var ids = {};
       sammleMeine(d).liste.forEach(function (e) {
-        var r = PT.POOL[e.id], z = PT.SUCHE_ID[e.id];
-        if (r && !r.kompakt ? r.inAktion && !r.abgelaufen : z && z[6] != null) ids[e.id] = 1;
+        var r = PT.POOL[e.id];
+        if (r && !r.kompakt && r.inAktion && !r.abgelaufen) ids[e.id] = 1;
       });
       if (!MEINE) maZahl(Object.keys(ids).length);
     });
