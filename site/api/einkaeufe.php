@@ -3,7 +3,10 @@
 //   einkaeufe.php                 -> alle Rechnungen mit Positionen + Summen (Ersparnis gesamt, je Monat)
 //   einkaeufe.php?artikel=<id>    -> eigene Kaeufe eines Artikels (fuer das Artikel-Detail)
 //   einkaeufe.php?loeschen=<id>   -> Rechnung samt Datei loeschen (POST)
-//   einkaeufe.php?zuordnen=<pos>  -> Bon-Position haendisch einem Artikel zuordnen (POST {"artikel_id": "..."|null})
+//   einkaeufe.php?zuordnen=<pos>  -> Bon-Position haendisch einem Artikel zuordnen
+//        POST {"artikel_id": "..."|null|"-", "merken": true}
+//        merken: gilt fuer alle Positionen mit derselben Bon-Bezeichnung im selben Markt und wird fuer kuenftige
+//        Rechnungen gespeichert (pt_bonname). "-" = bewusst kein Artikel (ausblenden), null = Zuordnung entfernen.
 declare(strict_types=1);
 require __DIR__ . '/db.php';
 pruefeAnmeldung();
@@ -16,13 +19,26 @@ if (isset($_GET['zuordnen'])) {
     $aid = $in['artikel_id'] ?? null;
     if ($aid !== null) {
         $aid = (string)$aid;
-        if (!preg_match('/^[a-z]+:[A-Za-z0-9._-]{1,70}$/', $aid)) fehler('Ungültige Artikel-id');
+        if ($aid !== '-' && !preg_match('/^[a-z]+:[A-Za-z0-9._-]{1,70}$/', $aid)) fehler('Ungültige Artikel-id');
     }
-    $st = $pdo->prepare('UPDATE pt_position SET artikel_id = ? WHERE id = ?');
-    $st->execute([$aid, (int)$_GET['zuordnen']]);
-    $chk = $pdo->prepare('SELECT COUNT(*) FROM pt_position WHERE id = ?'); $chk->execute([(int)$_GET['zuordnen']]);
-    if (!(int)$chk->fetchColumn()) fehler('Unbekannte Position', 404);
-    antwort(['ok' => true]);
+    $st = $pdo->prepare("SELECT p.id, p.name_bon, COALESCE(r.markt, '') AS markt FROM pt_position p JOIN pt_rechnung r ON r.id = p.rechnung_id WHERE p.id = ?");
+    $st->execute([(int)$_GET['zuordnen']]);
+    $pos = $st->fetch(); if (!$pos) fehler('Unbekannte Position', 404);
+    $wert = $aid === '-' ? null : $aid;   // in der Position steht bei "kein Artikel" weiterhin null
+    $ids = [(int)$pos['id']];
+    if (!empty($in['merken'])) {
+        $schl = bonSchluessel($pos['name_bon']);
+        $alle = $pdo->prepare("SELECT p.id, p.name_bon FROM pt_position p JOIN pt_rechnung r ON r.id = p.rechnung_id WHERE COALESCE(r.markt, '') = ?");
+        $alle->execute([$pos['markt']]);
+        foreach ($alle->fetchAll() as $x) if (bonSchluessel($x['name_bon']) === $schl) $ids[] = (int)$x['id'];
+        $ids = array_values(array_unique($ids));
+        if ($aid === null) $pdo->prepare('DELETE FROM pt_bonname WHERE markt = ? AND schluessel = ?')->execute([$pos['markt'], $schl]);
+        else $pdo->prepare('REPLACE INTO pt_bonname (markt, schluessel, name_bon, artikel_id, geaendert) VALUES (?, ?, ?, ?, NOW())')
+                 ->execute([$pos['markt'], $schl, mb_substr($pos['name_bon'], 0, 255), $aid]);
+    }
+    $up = $pdo->prepare('UPDATE pt_position SET artikel_id = ? WHERE id = ?');
+    foreach ($ids as $i) $up->execute([$wert, $i]);
+    antwort(['ok' => true, 'positionen' => count($ids)]);
 }
 
 if (isset($_GET['artikel'])) {
@@ -56,4 +72,5 @@ foreach ($rech as &$r) {
 }
 unset($r);
 krsort($monate);
-antwort(['rechnungen' => $rech, 'gesamt' => ['summe' => round($summe, 2), 'ersparnis' => round($ersparnis, 2), 'einkaeufe' => count(array_filter($rech, fn($r) => $r['status'] === 'ausgewertet'))], 'monate' => array_values($monate)]);
+$bonnamen = $pdo->query('SELECT markt, schluessel, name_bon, artikel_id FROM pt_bonname ORDER BY markt, schluessel')->fetchAll();
+antwort(['bonnamen' => $bonnamen, 'rechnungen' => $rech,'gesamt' => ['summe' => round($summe, 2), 'ersparnis' => round($ersparnis, 2), 'einkaeufe' => count(array_filter($rech, fn($r) => $r['status'] === 'ausgewertet'))], 'monate' => array_values($monate)]);

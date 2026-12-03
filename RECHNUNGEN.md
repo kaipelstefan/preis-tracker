@@ -6,6 +6,7 @@ Rechnungen lädt Stefan auf preise.kaipel.at im Reiter **Einkäufe** hoch (Foto 
 
 1. **Abholen:** `powershell -ExecutionPolicy Bypass -File rechnungen.ps1 -Holen`
    Lädt alle noch nicht ausgewerteten Rechnungen nach `rechnungen\eingang\` (`<id>.jpg|pdf` plus `<id>.json`).
+   Dazu kommen die **gemerkten Bon-Bezeichnungen** nach `rechnungen\bonnamen.json` (Markt + Bon-Name → Artikel, `-` = kein Artikel). Sie werden auch ausgegeben.
 2. **Lesen:** Jede Datei mit dem Read-Werkzeug ansehen (Bilder und PDFs gehen direkt). Erfassen:
    - **Markt:** `billa`, `penny`, `hofer`, `lidl`, `spar`, `tchibo` oder `bipa`. Billa Plus zählt als `billa`, Interspar und Eurospar als `spar`.
    - **Filiale:** Adresse oder Ort, falls auf dem Bon.
@@ -17,7 +18,8 @@ Rechnungen lädt Stefan auf preise.kaipel.at im Reiter **Einkäufe** hoch (Foto 
    `powershell -ExecutionPolicy Bypass -File rechnungen.ps1 -Suche "clever milch" -Markt billa`
    - Bon-Namen sind abgekürzt, deshalb mit Stichworten suchen (Marke plus Produkt) und Packungsgröße und Preis vergleichen.
    - Findet sich nichts Eindeutiges, `artikel_id: null` lassen. Lieber keine als eine falsche Zuordnung.
-   - Stefan kann jede Position im Reiter **Einkäufe** selbst zuordnen oder korrigieren (Knopf „zuordnen“ bzw. ✎). Nach dem Senden einer Auswertung deshalb nennen, welche Positionen offen geblieben sind.
+   - **Zuerst in `bonnamen.json` nachsehen:** Steht die Bon-Bezeichnung dort, diese Zuordnung übernehmen. Der Server setzt gemerkte Bon-Bezeichnungen beim Senden ohnehin ein, und zwar mit Vorrang vor der mitgeschickten `artikel_id`. Die Antwort meldet das als `gemerkt`.
+   - Stefan kann jede Position in den Reitern **Einkäufe** und **Meine Artikel** selbst zuordnen oder korrigieren (Knopf „zuordnen“ bzw. ✎). Mit „merken“ gilt das für alle Käufe mit derselben Bon-Bezeichnung im selben Markt und für künftige Rechnungen. Nach dem Senden einer Auswertung deshalb nennen, welche Positionen offen geblieben sind.
    - **Normalpreis am Kaufdatum:** `rechnungen.ps1 -Preis "billa:00-123456" -Datum 2026-11-20`. Er wird bei Aktionen als `normalpreis` mitgeschickt.
 4. **Ergebnis** als `rechnungen\auswertung\<id>.json` schreiben (Format unten) und senden:
    `powershell -ExecutionPolicy Bypass -File rechnungen.ps1 -Senden rechnungen\auswertung\<id>.json`

@@ -56,6 +56,14 @@ if ($Holen) {
         Write-Host ("Rechnung {0}: {1} (hochgeladen {2})" -f $x.id, $ziel, $x.hochgeladen)
     }
     if (-not @($l | Where-Object { $_ }).Count) { Write-Host 'Keine neuen Rechnungen.' }
+    # Von Stefan gemerkte Bon-Bezeichnungen (Markt + Bon-Name -> Artikel, '-' = kein Artikel). Der Server wendet sie
+    # beim Senden ohnehin an; die Datei dient zum Nachschlagen beim Zuordnen.
+    $r = Invoke-WebRequest -Uri ($z.basis + 'api/auswertung.php?bonnamen=1') -Headers $z.kopf -UseBasicParsing
+    $bn = $Utf8.GetString($r.RawContentStream.ToArray()) | ConvertFrom-Json
+    $bnListe = @($bn.bonnamen | Where-Object { $_ })
+    [IO.File]::WriteAllText((Join-Path $RO 'bonnamen.json'), (ConvertTo-Json -InputObject $bnListe -Depth 3), $Utf8)
+    Write-Host ("Gemerkte Bon-Bezeichnungen: {0} -> rechnungen\bonnamen.json" -f $bnListe.Count)
+    foreach ($b in $bnListe) { Write-Host ("  {0} | {1} -> {2}" -f $b.markt, $b.name_bon, $b.artikel_id) }
     return
 }
 

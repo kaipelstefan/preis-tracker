@@ -288,10 +288,21 @@ bereich.addEventListener('click', function (ev) {
 
 // ------------------------------------------------------------------ Bon-Position haendisch zuordnen
 var OFFEN_RECHNUNG = null;   // nach dem Neuladen dieselbe Rechnung wieder aufklappen
+// Vergleichsschluessel wie auf dem Server (bonSchluessel in api/db.php)
+function bonKey(markt, name) { return (markt || '') + '|' + String(name).toLowerCase().replace(/\s+/g, ' ').trim().slice(0, 150); }
+function bonRegel(d, markt, name) {
+  var k = bonKey(markt, name), t = null;
+  (d && d.bonnamen || []).forEach(function (b) { if ((b.markt || '') + '|' + b.schluessel === k) t = b.artikel_id; });
+  return t;
+}
 function zuordnen(posId, rechnungId) {
   var PT = window.PT; if (!PT || !DATEN) return;
   var r = DATEN.rechnungen.filter(function (x) { return x.id === rechnungId; })[0]; if (!r) return;
   var p = r.positionen.filter(function (x) { return x.id === posId; })[0]; if (!p) return;
+  // wie oft kommt dieselbe Bon-Bezeichnung im selben Markt vor (alle Rechnungen)?
+  var gleich = 0, key = bonKey(r.markt, p.name_bon);
+  DATEN.rechnungen.forEach(function (x) { if ((x.markt || '') === (r.markt || '')) x.positionen.forEach(function (y) { if (bonKey(x.markt, y.name_bon) === key) gleich++; }); });
+  var gemerkt = bonRegel(DATEN, r.markt, p.name_bon);
   var stueck = p.einzelpreis != null ? p.einzelpreis : (p.menge ? p.gesamt / p.menge : p.gesamt);
   // Bon-Kuerzel als Startwert: Zahlen und Einheiten weg ("COKE ZERO0,5" -> "coke zero")
   var start = String(p.name_bon).toLowerCase().replace(/(\d)([a-z])/g, '$1 $2').replace(/([a-z])(\d)/g, '$1 $2').replace(/\d+([.,]\d+)?\s*(kg|g|l|ml|cl)?\b/g, ' ').replace(/[^a-zäöüß*]+/g, ' ').trim();
@@ -300,8 +311,11 @@ function zuordnen(posId, rechnungId) {
     (p.artikel_id ? '<br><small>Derzeit: ' + esc((PT.SUCHE_ID[p.artikel_id] || [null, p.artikel_id])[1]) + '</small>' : '<br><small>Noch keinem Artikel zugeordnet</small>') + '</div>' +
     '<form class="scan-form" id="zo-form"><input id="zo-text" autocomplete="off" value="' + esc(start) + '" placeholder="Artikel suchen, z. B. coca cola zero" aria-label="Artikel suchen"><button>Suchen</button></form>' +
     '<label style="font-size:13px;color:var(--leise);display:flex;gap:6px;align-items:center"><input type="checkbox" id="zo-alle"> auch in anderen Märkten suchen</label>' +
+    '<label style="font-size:13px;display:flex;gap:6px;align-items:flex-start;margin-top:4px"><input type="checkbox" id="zo-merken" checked> <span>„' + esc(p.name_bon) + '“ bei ' + esc(MARKT[r.markt] || r.markt || 'diesem Markt') + ' merken: gilt für ' + (gleich > 1 ? 'alle ' + gleich + ' Käufe' : 'diesen Kauf') + ' und künftige Rechnungen' +
+      (gemerkt ? ' <small style="color:var(--leise)">(bisher gemerkt: ' + (gemerkt === '-' ? 'kein Artikel' : esc((PT.SUCHE_ID[gemerkt] || [null, gemerkt])[1])) + ')</small>' : '') + '</span></label>' +
     '<div id="zo-liste" class="scan-status">Wird geladen …</div>' +
-    (p.artikel_id ? '<div class="ek-aktionen"><button id="zo-weg">Zuordnung entfernen</button></div>' : ''));
+    '<div class="ek-aktionen">' + (p.artikel_id || gemerkt ? '<button id="zo-weg">Zuordnung entfernen</button>' : '') +
+    (gemerkt !== '-' ? '<button id="zo-kein" title="z. B. Frischtheke, Obst lose – wird in „Meine Artikel“ ausgeblendet">Kein Artikel im Sortiment – ausblenden</button>' : '') + '</div>');
   $('zu').onclick = PT.schliesse;
   function suche() {
     PT.ladeSuche().then(function (S) {
@@ -340,13 +354,19 @@ function zuordnen(posId, rechnungId) {
     });
   }
   function speichere(aid) {
-    holeJson('einkaeufe.php?zuordnen=' + posId, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ artikel_id: aid }) })
-      .then(function () { OFFEN_RECHNUNG = rechnungId; PT.schliesse(); laden(); }, function (e) { alert('Speichern fehlgeschlagen: ' + e.message); });
+    var merken = $('zo-merken').checked;
+    if (aid === '-' && !merken) { alert('„Ausblenden“ wirkt nur zusammen mit „merken“.'); return; }
+    holeJson('einkaeufe.php?zuordnen=' + posId, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ artikel_id: aid, merken: merken }) })
+      .then(function () {
+        OFFEN_RECHNUNG = rechnungId; PT.schliesse(); laden();
+        if (MEINE) ladeMeine();   // "Meine Artikel" mit der neuen Zuordnung neu aufbauen
+      }, function (e) { alert('Speichern fehlgeschlagen: ' + e.message); });
   }
   $('zo-form').onsubmit = function (ev) { ev.preventDefault(); suche(); };
   $('zo-alle').onchange = suche;
   $('zo-liste').onclick = function (ev) { var b = ev.target.closest('[data-wahl]'); if (b) speichere(b.dataset.wahl); };
   if ($('zo-weg')) $('zo-weg').onclick = function () { speichere(null); };
+  if ($('zo-kein')) $('zo-kein').onclick = function () { speichere('-'); };
   suche();
 }
 
@@ -365,13 +385,15 @@ function sammleMeine(d) {
       if (!(+p.gesamt > 0) && !(+p.rabatt > 0)) return;   // Pfand-Rueckgabe, Gratis ohne Wert
       if (!p.artikel_id) {
         if (/pfand/i.test(p.name_bon)) return;
-        var k = (r.markt || '') + '|' + String(p.name_bon).toLowerCase();
+        if (bonRegel(d, r.markt, p.name_bon) === '-') return;   // bewusst "kein Artikel" (ausgeblendet)
+        var k = bonKey(r.markt, p.name_bon);
         var o = ohne[k] || (ohne[k] = { name: p.name_bon, markt: r.markt, n: 0 }); o.n++;
+        if (!o.datum || String(r.datum) >= o.datum) { o.datum = String(r.datum); o.pos = p.id; o.rechnung = r.id; }
         return;
       }
       var e = A[p.artikel_id] || (A[p.artikel_id] = { id: p.artikel_id, name: p.name_bon, kaeufe: [] });
       var menge = +p.menge || 1;
-      e.kaeufe.push({ datum: r.datum, markt: r.markt, menge: menge, einheit: p.einheit, aktion: !!+p.aktion,
+      e.kaeufe.push({ datum: r.datum, markt: r.markt, menge: menge, einheit: p.einheit, aktion: !!+p.aktion, pos: p.id, rechnung: r.id, bon: p.name_bon,
         stueck: p.einzelpreis != null ? +p.einzelpreis : +p.gesamt / menge });
     });
   });
@@ -462,8 +484,9 @@ function zeichneMeine() {
   h += '<ul class="ma-liste">' + zeigen.map(function (e) { return zeileMeine(PT, e); }).join('') + '</ul>';
   if (M.ohne.length) {
     M.ohne.sort(function (a, b) { return b.n - a.n || String(a.name).localeCompare(b.name, 'de'); });
-    h += '<details class="ek-karte"><summary><b>' + M.ohne.length + ' Bon-Positionen ohne Artikel</b> <span class="ma-leise">– können nicht geprüft werden (meist Obst, Gemüse, Frischtheke). Im Reiter „Einkäufe“ zuordnen.</span></summary>' +
-      '<ul class="ek-normal">' + M.ohne.map(function (o) { return '<li>' + esc(o.name) + ' ' + marktHtml(o.markt) + (o.n > 1 ? ' <small>' + o.n + '×</small>' : '') + '</li>'; }).join('') + '</ul></details>';
+    h += '<details class="ek-karte" open><summary><b>' + M.ohne.length + ' Bon-Positionen ohne Artikel</b> <span class="ma-leise">– abgekürzte Bon-Namen hier einem Artikel zuordnen, dann werden sie mitgeprüft. Die Zuordnung wird gemerkt und gilt auch für künftige Rechnungen. Was es online nicht gibt (Obst lose, Frischtheke), kannst du ausblenden.</span></summary>' +
+      '<ul class="ek-normal">' + M.ohne.map(function (o) { return '<li>' + esc(o.name) + ' ' + marktHtml(o.markt) + (o.n > 1 ? ' <small>' + o.n + '×</small>' : '') +
+        ' <button class="ek-zuordnen offen" data-zuordnen="' + o.pos + '" data-rechnung="' + o.rechnung + '">zuordnen</button></li>'; }).join('') + '</ul></details>';
   }
   bereichM.innerHTML = h;
 }
@@ -496,6 +519,7 @@ function zeileMeine(PT, e) {
   }
   return '<li class="ma-z' + (e.status === 'aktion' ? ' ma-aktion' : e.status === 'bald' ? ' ma-bald' : '') + '">' + PT.bild(e.id) +
     '<div><a data-artikel="' + esc(e.id) + '">' + esc(e.anzeige || e.name) + '</a>' +
+    ' <button class="ek-zuordnen" data-zuordnen="' + l.pos + '" data-rechnung="' + l.rechnung + '" title="Bon: „' + esc(l.bon) + '“ – Zuordnung ändern">✎</button>' +
     '<div class="ma-meta">' + marktHtml(e.markt || l.markt) + (e.packung ? '<span>' + esc(e.packung) + '</span>' : '') + '</div>' +
     '<div class="ma-meta">' + meta.join(' · ') + '</div>' +
     '<div class="ma-status">' + st.join('') + '</div></div>' +
@@ -505,6 +529,8 @@ function zeileMeine(PT, e) {
 bereichM.addEventListener('click', function (ev) {
   var f = ev.target.closest('[data-mafilter]');
   if (f) { MA_FILTER = f.dataset.mafilter; zeichneMeine(); return; }
+  var zb = ev.target.closest('[data-zuordnen]');
+  if (zb) { ev.preventDefault(); window.PT.ladeSuche().then(function () { zuordnen(+zb.dataset.zuordnen, +zb.dataset.rechnung); }); return; }
   var a = ev.target.closest('[data-artikel]');
   if (a) { ev.preventDefault(); window.PT.ladeSuche().then(function () { window.PT.oeffne(a.dataset.artikel); }); }
 });

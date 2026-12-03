@@ -95,6 +95,28 @@ function schema(PDO $pdo): void {
         name VARCHAR(255) NULL,
         geaendert DATETIME NOT NULL
     ) DEFAULT CHARSET=utf8mb4");
+    // Gemerkte Bon-Bezeichnungen: "WO.SPAGHETTI" bei Spar -> Artikel. Gilt fuer fruehere und kuenftige Rechnungen.
+    // artikel_id '-' = bewusst kein Artikel (z. B. Frischtheke), wird in "Meine Artikel" ausgeblendet.
+    $pdo->exec("CREATE TABLE IF NOT EXISTS pt_bonname (
+        markt VARCHAR(20) NOT NULL DEFAULT '',
+        schluessel VARCHAR(150) NOT NULL,
+        name_bon VARCHAR(255) NOT NULL,
+        artikel_id VARCHAR(80) NOT NULL,
+        geaendert DATETIME NOT NULL,
+        PRIMARY KEY (markt, schluessel)
+    ) DEFAULT CHARSET=utf8mb4");
+}
+
+// Vergleichsschluessel einer Bon-Bezeichnung: klein, Leerraum vereinheitlicht
+function bonSchluessel(string $name): string {
+    return mb_substr(mb_strtolower(trim((string)preg_replace('/\s+/u', ' ', $name))), 0, 150);
+}
+
+// Alle gemerkten Bon-Bezeichnungen als [markt|schluessel => artikel_id]
+function bonRegeln(PDO $pdo): array {
+    $m = [];
+    foreach ($pdo->query('SELECT markt, schluessel, artikel_id FROM pt_bonname') as $r) $m[$r['markt'] . '|' . $r['schluessel']] = $r['artikel_id'];
+    return $m;
 }
 
 // Ablage der Rechnungs-Dateien (per .htaccess gesperrt, Auslieferung nur ueber datei.php)
