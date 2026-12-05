@@ -2,7 +2,7 @@
 (function () {
 'use strict';
 var $ = function (id) { return document.getElementById(id); };
-var MARKT = { billa: 'Billa', penny: 'Penny', hofer: 'Hofer', lidl: 'Lidl', spar: 'Spar', tchibo: 'Tchibo', bipa: 'BIPA' };
+var MARKT = { billa: 'Billa', penny: 'Penny', hofer: 'Hofer', lidl: 'Lidl', spar: 'Spar', tchibo: 'Tchibo' };
 var ART = { taeglich: 'Täglicher Import', vorab: 'Vorab-Import', teilabruf: 'Teil-Import', seite: 'Seite neu aufgebaut', lokal: 'Import am PC' };
 var ART_TEXT = {
   taeglich: 'alle Märkte abgerufen, Historie gespeichert',

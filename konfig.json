@@ -5,7 +5,7 @@
 
   "abruf": {
     "_hinweis": "Steuert den Abruf und die parallelen GitHub-Jobs: jeder Markt bekommt einen eigenen Job, Maerkte unter 'teile' werden auf so viele parallele Jobs verteilt. Neuer Shop: Abruf-Modul in abrufen.ps1 (Hole-Alles) + hier eintragen.",
-    "maerkte": ["billa", "penny", "hofer", "lidl", "tchibo", "bipa", "spar"],
+    "maerkte": ["billa", "penny", "hofer", "lidl", "tchibo", "spar"],
     "teile": { "spar": 2 },
     "_spar": "Spar sperrt GitHub-Server; Spar-Anfragen laufen deshalb ueber den Webspace (site/api/spar.php, GitHub-Secrets PT_SEITE + PT_TOKEN). Wenige Teile, weil alle ueber dieselbe Webspace-Adresse gehen (Spar drosselt bei zu vielen Anfragen).",
     "spar_nur_angebote": true,
