@@ -152,7 +152,7 @@ function eintrag(e, offen) {
     '<th title="Artikel auf der Seite / davon in Aktion">Auf der Seite</th><th>Dauer</th></tr>';
   M.forEach(function (m) {
     var nicht = m.status === 'nicht abgerufen';
-    h += '<tr><td>' + marktHtml(m.m) + '</td><td>' + statusHtml(m.status, m.fehler || (m.teilfehler || []).join('; ')) + (nicht && m.zuletzt ? ' <span class="il-leise">Stand ' + tagKurz(m.zuletzt) + '</span>' : '') +
+    h += '<tr><td>' + marktHtml(m.m) + '</td><td>' + statusHtml(m.status, m.fehler || (m.teilfehler || []).join('; ')) + ((nicht || m.status === 'fehler') && m.zuletzt ? ' <span class="il-leise">Stand ' + tagKurz(m.zuletzt) + '</span>' : '') +
       (m.teile > 1 ? ' <span class="il-leise">' + m.teile + ' Teile</span>' : '') + '</td>' +
       (nicht ? '<td>–</td><td>–</td><td>–</td><td>–</td><td>–</td>' :
         '<td>' + zahl(m.geladen) + '</td><td>' + zahl(m.gespeichert) + '</td><td>' + zahl(m.neu) + '</td>' +

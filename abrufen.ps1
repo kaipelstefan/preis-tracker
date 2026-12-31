@@ -16,6 +16,7 @@ param(
     [string[]]$Maerkte = @('billa', 'penny', 'hofer', 'lidl', 'tchibo', 'spar'),
     [int]$TageAnzeigen = 7,      # Artikel, die so lange nicht mehr gesehen wurden, fehlen auf der Seite
     [int]$TageAnzeigenNurAngebote = 90,   # ... ausser bei Maerkten, die nur mit Angeboten abgerufen werden (Spar)
+    [int]$TageAusfall = 2,       # faellt ein Markt ganz aus: seine letzten Aktionen so viele Tage weiter zeigen
     [int]$TageBehalten = 400,    # ... und fliegen nach so vielen Tagen aus der Historie
     [string]$RohSchreiben = '',  # Ordner: nur abrufen und Rohdaten je Markt dorthin schreiben, dann Ende
     [string]$RohLesen = '',      # Ordner: statt abzurufen die Rohdaten von dort lesen
@@ -813,7 +814,7 @@ Write-Host ("Historie: {0} Artikel, {1} neu, {2} Preisaenderungen" -f $hist.Coun
 # ---------------------------------------------------------------- Dateien fuer die Seite (site/daten/)
 # index.js     Uebersicht: Stand, Maerkte, Kategorien mit Anzahl, Schwellen
 # angebote.js  alle Artikel mit laufender oder kommender Aktion (inkl. Verlauf)
-# suche.js     kompakter Suchindex aller Artikel [id, Name, Markt, Kat, Unterkat, Preis, Aktionspreis, Menge, Einheit, Hersteller, EAN (nur Lidl), zuletzt gesehen (nur wenn nicht heute)]; Aktionspreis nur bei heute laufender Aktion
+# suche.js     kompakter Suchindex aller Artikel [id, Name, Markt, Kat, Unterkat, Preis, Aktionspreis, Menge, Einheit, Hersteller, EAN (nur Lidl), zuletzt gesehen (nur wenn nicht heute)]; Aktionspreis nur bei laufender Aktion
 # kat-<id>.js  alle Artikel einer Kategorie (inkl. Verlauf)
 # Format: PT_LADE("<name>", <daten>); - funktioniert auch direkt von der Festplatte (file://)
 $ausOrdner = Join-Path (Join-Path $Ordner 'site') 'daten'
@@ -832,6 +833,16 @@ function Schreibe-Js([string]$Name, [string]$Json) {
 $jeKat = @{}; $angebote = New-Object Collections.Generic.List[string]; $suche = New-Object Collections.Generic.List[string]
 $anzahl = @{}; $anzahlUk = @{}; $anzahlAkt = @{}; $anzahlAktUk = @{}
 $LogSeite = @{}; $LogSeiteAkt = @{}; $LogZuletzt = @{}
+# Faellt ein Markt komplett aus (z. B. HTTP 403), gelten seine Aktionen vom letzten Abruf hoechstens $TageAusfall Tage
+# weiter, ausser das Enddatum laut Markt ist vorbei. Die Seite zeigt dazu "Stand vom ..." (index.marktstand).
+$marktStand = [ordered]@{}
+$letzterAbruf = @{}
+foreach ($h in $hist.Values) { $mm = [string]$h.m; if (-not $letzterAbruf[$mm] -or $h.z -gt $letzterAbruf[$mm]) { $letzterAbruf[$mm] = [string]$h.z } }
+$abAusfall = [DateTime]::ParseExact($Heute, 'yyyy-MM-dd', $Inv).AddDays(-$TageAusfall).ToString('yyyy-MM-dd')
+foreach ($mm in $SeitenMaerkte) {
+    $lz = $letzterAbruf[$mm]
+    if ($lz -and $lz -lt $Heute -and $lz -ge $abAusfall) { $marktStand[$mm] = $lz; Write-Host "$mm heute nicht geladen: Aktionen vom $lz bleiben sichtbar" }
+}
 foreach ($key in $hist.Keys) {
     $h = $hist[$key]
     if ($h.z -lt $abAnzeige -and -not ($SparNurAngebote -and $h.m -eq 'spar' -and $h.z -ge $abAnzeigeNurAngebote)) { continue }
@@ -842,7 +853,8 @@ foreach ($key in $hist.Keys) {
     $anzahl[$k] = 1 + [int]$anzahl[$k]
     $ukKey = "$k/$($h.uk)"; $anzahlUk[$ukKey] = 1 + [int]$anzahlUk[$ukKey]
     $lp = $h.p[$h.p.Count - 1]
-    $inAktion = ($null -ne $lp[2]) -and ($h.z -eq $Heute)
+    $ausfallStand = $marktStand[[string]$h.m]
+    $inAktion = ($null -ne $lp[2]) -and (($h.z -eq $Heute) -or ($ausfallStand -and $h.z -eq $ausfallStand -and -not ($h.ab -and [string]$h.ab -lt $Heute)))
     if ($inAktion -or $h.vp) { $angebote.Add($aj); $anzahlAkt[$k] = 1 + [int]$anzahlAkt[$k]; $anzahlAktUk[$ukKey] = 1 + [int]$anzahlAktUk[$ukKey] }
     $mm = [string]$h.m
     $LogSeite[$mm] = 1 + [int]$LogSeite[$mm]
@@ -869,6 +881,7 @@ $index = [ordered]@{
     stand      = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ')
     heute      = $Heute
     fehler     = $fehler
+    marktstand = $marktStand   # nur ausgefallene Maerkte: Datum des letzten Abrufs, dessen Aktionen weiter gelten
     maerkte    = @([ordered]@{ id = 'billa'; name = 'Billa' }, [ordered]@{ id = 'penny'; name = 'Penny' }, [ordered]@{ id = 'hofer'; name = 'Hofer' }, [ordered]@{ id = 'lidl'; name = 'Lidl' }, [ordered]@{ id = 'spar'; name = 'Spar' }, [ordered]@{ id = 'tchibo'; name = 'Tchibo' })
     kategorien = $katListe
     auswertung = $Konfig.auswertung

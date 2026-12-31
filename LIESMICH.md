@@ -122,4 +122,4 @@ Neue Zuordnungsregeln (`pfadre`, Shop-Kategorien) brauchen die Kategoriepfade de
 
 - **Normalpreis** = Preis ohne Aktion (Billa/Penny `price.standard`, Spar `stattPrice`). **Aktionspreis** = tatsächlich bezahlter Preis. Bei Mengenaktionen ist das der Stückpreis ab Mindestmenge.
 - **Spar-Preise** gelten für den Online-Standardmarkt 8999. Regionale Filialaktionen fehlen.
-- **Ausfälle:** Ändert ein Shop seine Schnittstelle, fehlt nur dieser Markt bzw. diese Kategorie („nicht geladen: …“ oben auf der Seite). Die anderen laufen weiter.
+- **Ausfälle:** Ändert ein Shop seine Schnittstelle, fehlt nur dieser Markt bzw. diese Kategorie („nicht geladen: …“ oben auf der Seite). Die anderen laufen weiter. Fällt ein Markt komplett aus, bleiben seine Aktionen vom letzten Abruf bis zu zwei Tage mit „Stand vom …“ sichtbar (`-TageAusfall`), außer das Enddatum laut Markt ist vorbei.
